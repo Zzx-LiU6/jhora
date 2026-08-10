@@ -309,6 +309,11 @@ function cleanSingle(type) {
                 outputChunks.push(mergedMap[t].join('\n'));
             }
             const finalText = outputChunks.join('\n\n');
+            // ===== 过滤 Rahu Tithi Sphuta =====
+            const otherSphutaChecked = document.getElementById('fOtherSphuta').checked;
+            if (!otherSphutaChecked) {
+                finalText = finalText.split('\n').filter(line => !line.includes('Rahu Tithi Sphuta')).join('\n');
+            }
             el.value = finalText;
             showToast(`✅ 已追加分盘，当前共${sortedTypes.length}个分盘`);
             return;
