@@ -308,7 +308,7 @@ function cleanSingle(type) {
                 outputChunks.push(`=== ${t} 分盘 ===`);
                 outputChunks.push(mergedMap[t].join('\n'));
             }
-            const finalText = outputChunks.join('\n\n');
+            let finalText = outputChunks.join('\n\n');
             // ===== 过滤 Rahu Tithi Sphuta =====
             const otherSphutaChecked = document.getElementById('fOtherSphuta').checked;
             if (!otherSphutaChecked) {
