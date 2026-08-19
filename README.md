@@ -71,7 +71,6 @@
 git clone https://github.com/Zzx-LiU6/jhora.git
 cd jhora
 ```
-# 直接用浏览器打开 index.html
 
 ## 📖 使用流程
 
