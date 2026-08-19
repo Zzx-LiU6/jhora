@@ -71,15 +71,16 @@
 git clone https://github.com/Zzx-LiU6/jhora.git
 cd jhora
 # 直接用浏览器打开 index.html
+```
 
-## 使用流程
+## 📖 使用流程
 
 1. 从 JHora 复制数据，粘贴到对应的四个输入框
 2. 点击「清洗本段」或直接「合并生成」
 3. 复制标准化星盘文本
 4. 配合 [JHora AI 提问助手](https://jhora-prompt.pages.dev) 生成专属提问话术
 
-## 项目结构
+## 📁 项目结构
 ```text
 /
 ├── index.html          # 页面结构
@@ -89,6 +90,6 @@ cd jhora
     └── jhora-parser.js # 星盘解析引擎
 ```
 
-## License
+## 📄 License
 
 MIT
