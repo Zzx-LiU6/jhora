@@ -1,0 +1,74 @@
+Body                        Longitude (in D-60 (Trd)) Nakshatra Pada Rasi Navamsa
+
+Lagna                       12 Sc 50' 25.86"          Anu       3    Sc   Li
+Sun - AK                    14 Aq 31' 06.45"          Sata      3    Aq   Aq
+Moon - BK                    9 Cp 32' 31.69"          USha      4    Cp   Pi
+Mars - AmK                  21 Li 13' 40.28"          Visa      1    Li   Ar
+Mercury - GK                25 Li 31' 44.34"          Visa      2    Li   Ta
+Jupiter - PiK               26 Li 15' 06.33"          Visa      2    Li   Ta
+Venus - DK                  21 Aq 14' 06.15"          PBha      1    Aq   Ar
+Saturn - MK                 28 Sg 42' 58.75"          USha      1    Sg   Sg
+Rahu - PK                    6 Ge 59' 44.49"          Ardr      1    Ge   Sg
+Ketu                         6 Sg 59' 44.49"          Mool      3    Sg   Ge
+Uranus                      26 Cp 57' 16.74"          Dhan      2    Cp   Vi
+Neptune                      6 Cp 18' 50.39"          USha      3    Cp   Aq
+Pluto (R)                   23 Ar 41' 12.15"          Bhar      4    Ar   Sc
+Maandi (R)                  26 Vi 49' 37.63"          Chit      2    Vi   Vi
+Gulika (R)                  11 Sc 58' 21.41"          Anu       3    Sc   Li
+Bhava Lagna (R)             10 Cp 37' 20.11"          Srav      1    Cp   Ar
+Hora Lagna (R)              16 Sg 09' 03.86"          PSha      1    Sg   Le
+Ghati Lagna (R)              2 Li 44' 15.11"          Chit      3    Li   Li
+Vighati Lagna (R)           25 Vi 40' 11.35"          Chit      1    Vi   Le
+Varnada Lagna (R)           12 Sg 50' 25.86"          Mool      4    Sg   Cn
+Sree Lagna (R)               0 Le 28' 41.45"          Magh      1    Le   Ar
+Pranapada Lagna (R)          5 Li 05' 41.45"          Chit      4    Li   Sc
+Indu Lagna (R)               9 Sc 32' 31.69"          Anu       2    Sc   Vi
+Bhrigu Bindu (R)            23 Vi 16' 08.09"          Hast      4    Vi   Cn
+Dhooma (R)                   4 Li 31' 06.45"          Chit      4    Li   Sc
+Vyatipata (R)               25 Le 28' 53.55"          PPha      4    Le   Sc
+Parivesha (R)               25 Aq 28' 53.55"          PBha      2    Aq   Ta
+Indra Chapa (R)              4 Ar 31' 06.45"          Aswi      2    Ar   Ta
+Upaketu (R)                 14 Cp 31' 06.45"          Srav      2    Cp   Ta
+Kaala (R)                    5 Sg 05' 07.70"          Mool      2    Sg   Ta
+Mrityu (R)                  17 Aq 28' 24.43"          Sata      4    Aq   Pi
+Artha Prahara (R)            5 Sg 09' 12.11"          Mool      2    Sg   Ta
+Yama Ghantaka (R)           17 Ge 08' 27.52"          Ardr      4    Ge   Pi
+Prana Sphuta (R)            16 Ta 10' 30.72"          Rohi      2    Ta   Ta
+Deha Sphuta (R)             28 Ar 18' 34.91"          Krit      1    Ar   Sg
+Mrityu Sphuta (R)            8 Sg 19' 36.30"          Mool      3    Sg   Ge
+Sookshma TriSphuta (R)      22 Pi 48' 41.93"          Reva      2    Pi   Cp
+Tithi Sphuta (R)            25 Cp 01' 25.23"          Dhan      1    Cp   Le
+Yoga Sphuta (Sun-Moon) (R)  24 Sg 03' 38.14"          PSha      4    Sg   Sc
+Rahu Tithi Sphuta (R)       22 Ge 28' 38.04"          Puna      1    Ge   Ar
+Kshetra Sphuta (R)          27 Aq 01' 18.30"          PBha      3    Aq   Ge
+Beeja Sphuta (R)             2 Vi 00' 18.93"          UPha      2    Vi   Cp
+TriSphuta (R)                4 Ge 21' 18.96"          Mrig      4    Ge   Sc
+ChatusSphuta (R)            18 Ta 52' 25.41"          Rohi      3    Ta   Ge
+PanchaSphuta (R)            25 Cn 52' 09.91"          Asre      3    Cn   Aq
+AL (R)                       0 Ar 00' 00.00"          Aswi      1    Ar   Ar
+A2 (R)                       0 Ar 00' 00.00"          Aswi      1    Ar   Ar
+A3 (R)                       0 Ar 00' 00.00"          Aswi      1    Ar   Ar
+A4 (R)                       0 Ar 00' 00.00"          Aswi      1    Ar   Ar
+A5 (R)                       0 Ar 00' 00.00"          Aswi      1    Ar   Ar
+A6 (R)                       0 Ar 00' 00.00"          Aswi      1    Ar   Ar
+A7 (R)                       0 Ar 00' 00.00"          Aswi      1    Ar   Ar
+A8 (R)                       0 Ar 00' 00.00"          Aswi      1    Ar   Ar
+A9 (R)                       0 Ar 00' 00.00"          Aswi      1    Ar   Ar
+A10 (R)                      0 Ar 00' 00.00"          Aswi      1    Ar   Ar
+A11 (R)                      0 Ar 00' 00.00"          Aswi      1    Ar   Ar
+UL (R)                       0 Ar 00' 00.00"          Aswi      1    Ar   Ar
+V2 (R)                      12 Vi 50' 25.86"          Hast      1    Vi   Ar
+V3 (R)                      12 Le 50' 25.86"          Magh      4    Le   Cn
+V4 (R)                      12 Cp 50' 25.86"          Srav      1    Cp   Ar
+V5 (R)                      12 Ar 50' 25.86"          Aswi      4    Ar   Cn
+V6 (R)                      12 Cp 50' 25.86"          Srav      1    Cp   Ar
+V7 (R)                      12 Le 50' 25.86"          Magh      4    Le   Cn
+V8 (R)                      12 Vi 50' 25.86"          Hast      1    Vi   Ar
+V9 (R)                      12 Sg 50' 25.86"          Mool      4    Sg   Cn
+V10 (R)                     12 Ta 50' 25.86"          Rohi      1    Ta   Ar
+V11 (R)                     12 Ar 50' 25.86"          Aswi      4    Ar   Cn
+V12 (R)                     12 Ta 50' 25.86"          Rohi      1    Ta   Ar
+Kunda (R)                   20 Ta 04' 54.95"          Rohi      4    Ta   Cn
+Yoga Sphuta (R)             14 Li 03' 38.14"          Swat      3    Li   Aq
+Avayoga Sphuta (R)          24 Ta 03' 38.14"          Mrig      1    Ta   Le
+
