@@ -1,0 +1,575 @@
+// Browser-side test adapter. Loaded by run.py after the application has initialized.
+([fixtureTexts, appSource]) => {
+    const cases = [];
+    const test = (id, links, source, operation, expected, run) =>
+        cases.push({id, links, source, operation, expected, run});
+    const f = (name, chart = 'gpt-4o') => fixtureTexts[chart + '/' + name + '.txt'];
+    const A = f('d1'), B = f('d1', 'gpt-5'), full = f('full-chart');
+    const pd = f('dasha-pd-saturn-moon'), ad = f('dasha-ad-saturn');
+    const md = f('dasha-md'), d9 = f('d9'), d10 = f('d10');
+    const parser = window.JhoraParser;
+    const el = id => document.getElementById(id);
+    const click = selector => {
+        const node = document.querySelector(selector);
+        if (!node) throw new Error('测试入口不存在 ' + selector);
+        node.click();
+    };
+    const handler = expr => click('button[onclick="' + expr + '"]');
+    const clean = type => handler("cleanSingle('" + type + "')");
+    const generate = () => {
+        handler('mergeAndGenerate()');
+        return el('outputText').value;
+    };
+    const inputs = ({full = '', div = '', dasha = '', transit = ''}) => {
+        for (const [id, value] of Object.entries({
+            pasteFull: full, pasteDivisional: div, pasteDasha: dasha, pasteTransit: transit
+        })) {
+            el(id).value = value;
+            el(id).dispatchEvent(new Event('input', {bubbles: true}));
+        }
+    };
+    const put = data => { inputs(data); return generate(); };
+    const notice = () => el('toast').textContent;
+    const history = () => JSON.parse(localStorage.getItem('jhoraHistory') || '[]');
+    const check = (ok, detail, failure = 'FAIL') => ({
+        status: ok ? 'PASS' : failure, detail
+    });
+    const checked = (id, value) => { if (el(id).checked !== value) el(id).click(); };
+    const filter = (items, preset) => {
+        handler('openFilterModal()');
+        if (preset) el(preset).click();
+        for (const [id, value] of Object.entries(items)) checked(id, value);
+        filterEnd('确认');
+    };
+    const filterEnd = text => {
+        const btn = [...el('filterModal').querySelectorAll('button')]
+            .find(b => b.textContent.trim() === text);
+        if (!btn) throw new Error('筛选按钮不存在 ' + text);
+        btn.click();
+    };
+    const section = (out, type) => out.match(new RegExp('=== ' + type + ' 分盘 ===\\n([\\s\\S]*?)(?=\\n===|$)'))?.[1] || '';
+    const bodies = ['Lagna', 'Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn', 'Rahu', 'Ketu'];
+    const missingBodies = text => bodies.filter(n => !new RegExp('^' + n + '(?=\\s|$)', 'm').test(text));
+    const tags = out => [...out.matchAll(/=== (D\d+) 分盘 ===/g)].map(m => m[1]);
+    const reject = (data, reason) => {
+        const before = history().length;
+        const out = put(data);
+        return check(!out.trim() && history().length === before && reason.test(notice()),
+            {notice: notice(), charts: tags(out), outputLength: out.length, historyDelta: history().length - before});
+    };
+
+    for (const chart of ['gpt-4o', 'gpt-5']) {
+        const isA = chart === 'gpt-4o';
+        const birthDate = isA ? 'May 13, 2024' : 'August 7, 2025';
+        const dashaStart = isA ? '2016-01-24' : '2023-07-11';
+        test('FULL-' + chart, 'C01 C03 C05', chart + '/full-chart.txt', '框1合并',
+            '出生日期正确；仅有 D1；保留十个必需点及 Chara、Ashtakavarga、Vimsopaka；排除 ASCII 图', () => {
+                const out = put({full: f('full-chart', chart)});
+                const supplement = ['Chara karaka', 'Ashtakavarga', 'Vimsopaka'].filter(s => !out.includes(s));
+                const absent = missingBodies(section(out, 'D1'));
+                const ascii = /^\+---|^\|/m.test(out);
+                return check(out.includes(birthDate) && String(tags(out)) === 'D1' &&
+                    !absent.length && !supplement.length && !ascii,
+                    {birth: out.includes(birthDate), charts: tags(out), absent, missingSupplements: supplement, ascii});
+            });
+        test('COMPACT-' + chart, 'C02 C05', chart + '/full-chart.txt 792–821 行',
+            '仅框1合并，框3为空', '输出 Vimsottari，含原始首周期日期，排除其他 Dasa 体系', () => {
+                const out = put({full: f('full-chart', chart)});
+                return check(/=== Vimsottari/.test(out) && out.includes(dashaStart) &&
+                    !/Moola Dasa|Ashtottari Dasa|Kalachakra Dasa|Narayana Dasa|Sudasa/i.test(out),
+                    {hasVimsottari: /=== Vimsottari/.test(out), hasStart: out.includes(dashaStart)});
+            });
+        test('D1-' + chart, 'C03 C05 C08', chart + '/d1.txt', '框1合并独立 D1',
+            '识别唯一 D1，保留 Lagna 与九大星，不补造出生字段', () => {
+                const out = put({full: f('d1', chart)});
+                const absent = missingBodies(section(out, 'D1'));
+                const invented = /^(Date|Time|Time Zone|Gender|Place):/m.test(out);
+                return check(String(tags(out)) === 'D1' && !absent.length && !invented,
+                    {charts: tags(out), absent, invented});
+            });
+        const divisions = isA ? [7, 9, 10, 60] : [9, 10];
+        for (const n of divisions) {
+            test('DIV-' + chart + '-D' + n, 'C03 C05 C08', chart + '/d' + n + '.txt',
+                '解析器读取原始 Longitude 表头及行', '分盘类型精确匹配且缺失必需点数为 0', () => {
+                    const blocks = parser.extractBodyLongitudeBlocks(f('d' + n, chart));
+                    const actual = blocks.map(b => parser.detectDivisionalType(b.header));
+                    const absent = missingBodies(blocks[0]?.lines.join('\n') || '');
+                    return check(String(actual) === 'D' + n && !absent.length, {charts: actual, absent});
+                });
+        }
+        test('TRANSIT-' + chart, 'C05 P2-03', chart + '/transit.txt 3–11 行',
+            '解析器读取九个行星及对应 House 标记', 'House 与原文一致；Tara 的 Good friend 不影响 House', () => {
+                const actual = parser.parseTransitData(f('transit', chart));
+                const names = ['太阳', '月亮', '火星', '水星', '木星', '金星', '土星', 'Rahu', 'Ketu'];
+                const houses = isA ? [6,4,2,6,2,4,9,7,1] : [12,10,8,12,8,10,3,1,7];
+                const good = isA ? [0,3,4,5] : [1,6];
+                const mismatches = names.filter((name, i) => actual[name]?.house !== String(houses[i]) ||
+                    actual[name]?.good !== good.includes(i));
+                return check(Object.keys(actual).length === 9 && !mismatches.length,
+                    {count: Object.keys(actual).length, mismatches});
+            });
+    }
+    test('NAMES', 'C03 P1-06', 'gpt-5/d1.txt 7、10、48–70 行', '框1合并，确认启用所有 Arudha 和 Varnadas',
+        '保留逆行与 Karaka 标记以及 AL、UL、A2–A11、V2–V12', () => {
+            const names = ['AL', 'UL', ...Array.from({length: 10}, (_, i) => 'A' + (i + 2)),
+                ...Array.from({length: 11}, (_, i) => 'V' + (i + 2))];
+            filter(Object.fromEntries([...names.slice(0, 12).map(n => ['f' + n, true]), ['fVarnadas', true]]));
+            const out = put({full: B});
+            const missing = names.filter(n => !new RegExp('^' + n + '\\s', 'm').test(out));
+            const marks = ['Mercury (R) - MK', 'Saturn (R) - PiK'].every(s => out.includes(s));
+            return check(marks && !missing.length, {marks, missing});
+        });
+    test('ZERO', 'C06', 'gpt-4o/d10.txt 48 行', '框2导入 D10，分别启用和关闭 AL',
+        '开启保留原始 AL 零度位置，关闭按正常选项删除', () => {
+            filter({fAL: true});
+            const on = section(put({div: d10}), 'D10');
+            filter({fAL: false});
+            const off = section(generate(), 'D10');
+            const preserved = /^AL\s+0 Ar 00' 00\.00"/m.test(on);
+            return check(preserved && !/^AL\s/m.test(off), {preserved, disabledRemoved: !/^AL\s/m.test(off)});
+        });
+    test('SUP-EMPTY', 'C07 P1-01', 'gpt-4o/full-chart.txt 146–156 行', '框1专业模式合并；检查 Vaiseshikamsas',
+        '保留表头、三列；Sun 两列为空，Mercury 中间列为空、末列为 2-Bhedaka', () => {
+            filter({}, 'presetPro');
+            const part = put({full}).split('Vaiseshikamsas')[1]?.split('Vimsopaka')[0] || '';
+            const row = name => part.split('\n').find(l => l.trimStart().startsWith(name))?.split('|').map(s => s.trim());
+            const sun = row('Sun'), merc = row('Mercury');
+            const header = part.split('\n')[0];
+            return check(header?.split('|').length === 3 && header.includes('Dasa Varga (10)') &&
+                header.includes('Shodasa Varga (16)') &&
+                JSON.stringify(sun) === JSON.stringify(['Sun', '', '']) &&
+                JSON.stringify(merc) === JSON.stringify(['Mercury', '', '2-Bhedaka']),
+                {header, sun, merc}, part && !part.includes('|') ? 'NOT IMPLEMENTED' : 'FAIL');
+        });
+    test('SUP-BOUNDARY', 'C07 P1-01', 'GPT-4o 全盘 Chara、Ashtakavarga 至 Planet Activity',
+        '框1专业合并，检查补充区块尾界', '保留选中表格，排除 Pinda、Planet Age/Activity 和 ASCII 盘', () => {
+            filter({}, 'presetPro');
+            const out = put({full});
+            const valid = ['Chara karaka', 'Ashtakavarga', 'Shadbala', 'Vimsopaka'].every(s => out.includes(s));
+            const leaked = /Sodhya Pinda|Planet\s+(Age|Activity)|^\+---/m.test(out);
+            return check(valid && !leaked, {valid, leaked});
+        });
+    test('SUP-ASCII-SWITCH', 'C07 P1-01', 'GPT-4o 全盘在 Vimsopaka 前插入同文件第一张 ASCII 盘',
+        '框1专业合并', '边界之后的 Vimsopaka 仍被识别，ASCII 盘仍被排除', () => {
+            const lines = full.split('\n');
+            const board = lines.slice(193, 218).join('\n');
+            const altered = full.replace(/^(Vimsopaka Dasa Varga.*)$/m, board + '\n$1');
+            const out = put({full: altered});
+            const kept = /Vimsopaka Dasa Varga/.test(out), ascii = /^\+---/m.test(out);
+            return check(kept && !ascii, {kept, ascii});
+        });
+    test('SUP-ASCII-ACTIVE', 'C07 P1-01', 'GPT-4o 全盘在已开启的 Ashtakavarga 表头后插入同文件第一张 ASCII 盘',
+        '框1专业合并', '边界之后的 Vimsopaka 仍被识别，ASCII 盘仍被排除', () => {
+            const board = full.split('\n').slice(193, 218).join('\n');
+            const altered = full.replace(/^(Ashtakavarga of Rasi Chart:)$/m, '$1\n' + board);
+            const out = put({full: altered});
+            const kept = /Vimsopaka Dasa Varga/.test(out), ascii = /^\+---/m.test(out);
+            return check(kept && !ascii, {kept, ascii});
+        });
+    test('SUP-ENTRY', 'P1-05 C03', 'GPT-4o 全盘前 193 行放框1',
+        '专业模式直接合并，再单段清洗并合并', '两条路径均保留已选 Shadbala', () => {
+            filter({}, 'presetPro');
+            const direct = /Shadbala/.test(put({full: full.split('\n').slice(0, 193).join('\n')}));
+            clean('full');
+            const after = /Shadbala/.test(generate());
+            return check(direct && after, {direct, after});
+        });
+    for (const chart of ['gpt-4o', 'gpt-5']) {
+        test('MD-' + chart, 'C02 C09', chart + '/dasha-md.txt',
+            '解析独立 MD', '9 个顺序周期，首项和末项起始日与原文一致', () => {
+                const result = parser.parseDashaBlocks(f('dasha-md', chart)).mdMap;
+                const keys = Object.keys(result);
+                const isA = chart === 'gpt-4o';
+                return check(keys.length === 9 && result[isA ? 'Sat' : 'Sun']?.start ===
+                    (isA ? '2016-01-24' : '2023-07-11') && result[isA ? 'Jup' : 'Ven']?.start ===
+                    (isA ? '2120-01-26' : '2123-07-13') &&
+                    keys.every((k, i) => i === 0 || result[keys[i-1]].end === result[k].start),
+                    {count: keys.length, first: keys[0], last: keys.at(-1)});
+            });
+    }
+    for (const [kind, parent, begin, end] of [
+        ['ad-saturn', 'Sat', '2016-01-24', '2035-01-24'],
+        ['ad-mercury', 'Merc', '2035-01-24', '2052-01-25'],
+        ['pd-saturn-moon', 'Moon', '2026-12-29', '2028-07-30'],
+        ['pd-saturn-sun', 'Sun', '2026-01-15', '2026-12-29']
+    ]) {
+        test('DASHA-' + kind, 'C09 P1-03', 'gpt-4o/dasha-' + kind + '.txt',
+            '解析独立子周期及显式父级', '9 个子区间归入正确父级，起止及相邻边界与原文日期对应', () => {
+                const map = parser.parseDashaBlocks(f('dasha-' + kind)).mdMap;
+                const children = kind.startsWith('ad') ? Object.values(map[parent]?.adMap || {}) :
+                    map.Sat?.adMap[parent]?.pdList || [];
+                const first = children[0]?.start, last = children.at(-1)?.end;
+                return check(children.length === 9 && first === begin && last === end &&
+                    children.every((c, i) => i === 0 || children[i-1].end === c.start),
+                    {parent, count: children.length, first, last});
+            });
+    }
+    test('DASHA-TIME', 'C02 C09', 'gpt-4o/dasha-ad-mercury.txt 第 3 行',
+        '解析详细 MD，检查结果是否具备起止时间精度', '保留原文 20:46:03 与 5:23:13 的语义', () => {
+            const node = parser.parseDashaBlocks(f('dasha-ad-mercury')).mdMap.Merc;
+            const clocks = JSON.stringify(node).match(/\b\d{1,2}:\d\d:\d\d\b/g) || [];
+            return check(clocks.includes('20:46:03') && clocks.includes('5:23:13'), {clocks});
+        });
+    test('DUP-IDENTICAL', 'C01', 'GPT-4o D9 原样拼接两次', '框2导入并合并',
+        '阻止清洗并指出 D9', () => reject({div: d9 + d9}, /D9|D-9/));
+    test('DUP-DIFFERENT', 'C01', '两套真实 D1 拼接', '框1放 A、框2放 B',
+        '跨框重复 D1 阻止清洗并指出 D1', () => reject({full: A, div: B}, /D1|D-1/));
+    test('DIV-TOGETHER', 'C01 C05', 'GPT-4o D9 与 D10 原样拼接', '框2合并',
+        'D9 与 D10 共存', () => {
+            const actual = tags(put({div: d9 + d10}));
+            return check(actual.length === 2 && actual.includes('D9') && actual.includes('D10'), {actual});
+        });
+    test('DIV-REPLACE', 'C01', '两套真实独立 D1', '框2清洗 A，主动清空框2，再导入 B',
+        '仅有新 D1，保留 B 的 Lagna', () => {
+            inputs({div: A}); clean('divisional'); handler("clearPaste('divisional')");
+            const out = put({div: B});
+            return check(String(tags(out)) === 'D1' && /Lagna\s+5 Vi 01' 36\.12"/.test(out),
+                {charts: tags(out), lagna: section(out, 'D1').match(/^Lagna.*$/m)?.[0]});
+        });
+    test('DIV-APPEND', 'C01 C03 P0-02', 'GPT-4o D9 后追加原始 D10', '框2单段清洗 D9，再追加并单段清洗 D10、合并',
+        '原有 D9 和追加的 D10 均保留', () => {
+            inputs({div: d9}); clean('divisional');
+            el('pasteDivisional').value += '\n' + d10;
+            el('pasteDivisional').dispatchEvent(new Event('input', {bubbles: true}));
+            clean('divisional');
+            const out = generate(), actual = tags(out);
+            return check(actual.includes('D9') && actual.includes('D10'), {actual});
+        });
+    test('ROUND-TRIP', 'C03 P0-01', 'GPT-4o D1、D9、MD、Transit', '分别比较直接合并及四框各单段清洗后合并',
+        '两条路径均保留 D1、D9、首个 MD 和首个 Transit House', () => {
+            const data = {full: A, div: d9, dasha: md, transit: f('transit')};
+            const inspect = out => ({
+                D1: tags(out).includes('D1'), D9: tags(out).includes('D9'),
+                MD: out.includes('2016-01-24'), transit: /太阳.*第6宫/.test(out)
+            });
+            const direct = inspect(put(data));
+            inputs(data);
+            ['full','divisional','dasha','transit'].forEach(clean);
+            const after = inspect(generate());
+            return check(Object.values(direct).every(Boolean) && Object.values(after).every(Boolean), {direct, after});
+        });
+    test('REFILTER', 'C03 P0-01', 'GPT-4o 独立 D1，含 AL', '极简单段清洗、确认开启 AL、合并',
+        '从原始数据恢复 AL，并保留必需点', () => {
+            inputs({full: A}); clean('full'); filter({fAL: true});
+            const out = generate(), restored = /^AL\s/m.test(section(out, 'D1'));
+            const absent = missingBodies(section(out, 'D1'));
+            return check(restored && !absent.length, {restored, absent});
+        });
+    test('REQUIRED', 'C03 C04', 'GPT-4o D1 仅删除 Sun 行',
+        '先生成完整 A，再用缺 Sun 的输入重新生成',
+        '明确失败；历史数和原先成功记录保持不变', () => {
+            put({full: A});
+            const saved = history();
+            put({full: A.replace(/^Sun.*\n/m, '')});
+            return check(JSON.stringify(history()) === JSON.stringify(saved) &&
+                /⚠|失败|缺少/.test(notice()), {notice: notice(), historyCount: history().length});
+        });
+    test('UNKNOWN', 'C08 P1-02', 'GPT-4o D9 表头编号改为未知标记，另附有效 D10',
+        '框2合并', '整次拒绝并指出原始表头或未知分盘', () =>
+            reject({div: d9.replace('(in D-9)', '(in Unknown-chart)') + d10}, /Unknown-chart|无法识别|未知/));
+    test('UNKNOWN-ALONE', 'C08 P1-02', 'GPT-4o D9 表头编号改为未知标记',
+        '仅框2合并', '不得回退 D1；明确指出未知表头', () =>
+            reject({div: d9.replace('(in D-9)', '(in Unknown-chart)')}, /Unknown-chart|无法识别|未知/));
+    test('WRONG-BOX', 'C05 P1-02', 'GPT-4o 完整 Transit', '误放框2',
+        '拒绝并明确提示错误输入框或预期分盘类型', () =>
+            reject({div: f('transit')}, /框|分盘|Transit/i));
+    test('BLANK', 'C04 P1-09', '仅空白字符', '框1放空格及换行',
+        '提示没有可用输入，输出和成功历史保持空', () =>
+            reject({full: '  \n '}, /输入|粘贴|空/));
+    test('DASHA-BLANK', 'C02 P1-09', 'GPT-4o 全盘，框3仅空白字符', '合并',
+        '回退框1，输出 Vimsottari 及 Sat 开始日期', () => {
+            const out = put({full, dasha: ' \n '});
+            return check(/Vimsottari/.test(out) && out.includes('2016-01-24'),
+                {hasVimsottari: /=== Vimsottari/.test(out), notice: notice()});
+        });
+    test('DASHA-INVALID', 'C02 C04 P1-09', 'GPT-4o 全盘，框3非空普通文本', '合并',
+        '明确拒绝坏的框3，不自动回退、不新增历史', () =>
+            reject({full, dasha: 'Invalid dasha text'}, /大运|dasha|框3/i));
+    test('DASHA-DETAIL', 'C02', '同一 GPT-4o 全盘 + 独立 MD，日期与时间精度不同',
+        '框1+框3合并', '接受两来源，优先使用详细 MD 的首日和末尾（全盘紧凑格式无末尾）', () => {
+            const out = put({full, dasha: md});
+            return check(out.includes('2016-01-24') && out.includes('2136-01-26'),
+                {first: out.includes('2016-01-24'), detailEnd: out.includes('2136-01-26'), notice: notice()});
+        });
+    test('DASHA-COVERAGE', 'C02', '同一 GPT-4o 全盘 + Sat 的独立 AD（仅覆盖一个 MD）',
+        '专业模式合并', '接受覆盖范围差异，仅输出框3实际覆盖的 Sat 及 AD', () => {
+            filter({}, 'presetPro');
+            const out = put({full, dasha: ad});
+            const sat = /Sat MD:/.test(out), moon = /Moon AD:/.test(out);
+            const other = /Merc MD:/.test(out);
+            return check(sat && moon && !other, {sat, moon, other, notice: notice()});
+        });
+    test('DASHA-NO-MATCH', 'C02', 'GPT-4o 全盘 + GPT-5 独立 MD',
+        '用两组真实大运构造无法可靠对应的来源组合',
+        '不能因 MD 星体名称重叠判为冲突；仅使用框3的 Sun 2023-07-11 开始日', () => {
+            const out = put({full, dasha: f('dasha-md', 'gpt-5')});
+            const detail = out.includes('2023-07-11'), compact = out.includes('2016-01-24');
+            return check(detail && !compact, {detail, compact, notice: notice()});
+        });
+    test('DASHA-CONFLICT', 'C02 C04', 'GPT-4o 全盘 + Sat AD；连续边界 2026-01-15 改成 2026-01-16',
+        '保留完全一致的父级和其他 AD 锚点，合并两来源',
+        '阻止冲突并指出 Sat 周期内的日期或 AD 差异', () => {
+            const changed = ad.replaceAll('2026-01-15', '2026-01-16');
+            return reject({full, dasha: changed}, /2026-01-1[56]|Ven|Sun|Sat/i);
+        });
+    test('DASHA-SAME-NAME', 'C02 C09 P1-04', 'GPT-4o Sat 独立 MD 区间，另复制为 Sat 同名异期',
+        '在框3拼接两个独立 Vimsottari 区块后合并', '两个清楚区分的 Sat 周期均保留', () => {
+            const sat = md.match(/^ +Sat:.*$/m)[0];
+            const row = sat.replaceAll('2016-01-24', '2136-01-26').replaceAll('2035-01-24', '2155-01-26');
+            const source = 'Vimsottari Dasa:\nMaha Dasas:\n';
+            const out = put({dasha: source + sat + '\n' + source + row});
+            return check(out.includes('2016-01-24') && out.includes('2136-01-26'),
+                {periods: out.match(/^Sat MD:.*$/gm) || []});
+        });
+    test('PD-PARENT-SWITCH', 'C09 P1-03', 'GPT-4o Sat AD 列表，追加真实 Moon AD 标题及 PD 区块（去掉重复导出总标题）',
+        '解析同一 Vimsottari 区块', '9 个 PD 归入显式 Moon AD，其他 AD 无 PD', () => {
+            const moonTail = pd.slice(pd.indexOf('  Moon AD:'));
+            const ads = parser.parseDashaBlocks(ad + moonTail).mdMap.Sat.adMap;
+            const distribution = Object.fromEntries(Object.entries(ads).map(([k,v]) => [k, v.pdList.length]));
+            return check(distribution.Moon === 9 && Object.entries(distribution).every(([k,n]) => k === 'Moon' || n === 0),
+                distribution);
+        });
+    test('PD-ONLY', 'C09 P2-01', 'GPT-4o Moon PD + 独立完整 MD', '关闭 AD，只选择 PD',
+        'Moon AD 与 Sat MD 归属可见，首个 PD 及日期可见，不输出无关 MD', () => {
+            filter({fAD: false, fPratyantardasa: true});
+            const out = put({dasha: md + pd});
+            const parent = /Sat MD/.test(out) && /Moon AD/.test(out);
+            const child = out.includes('2027-02-14');
+            const other = /Merc MD/.test(out);
+            return check(parent && child && !other, {parent, child, other});
+        });
+    test('MD-INDEPENDENT', 'C09', '现有大运筛选弹窗', '检查 MD、AD、PD 是否都可独立选择',
+        '三个选项均可操作且不强制开启父级', () => {
+            handler('openFilterModal()');
+            const labels = [...el('filterModal').querySelectorAll('label')];
+            const controls = ['MD', 'AD', 'PD'].map(name =>
+                labels.find(label => label.textContent.trim().startsWith(name))?.querySelector('input'));
+            if (controls.some(control => !control || control.disabled)) {
+                return check(false, {enabled: controls.map(c => !!c && !c.disabled)}, 'NOT IMPLEMENTED');
+            }
+            controls.forEach(control => { if (control.checked) control.click(); });
+            controls[2].click();
+            const selections = controls.map(control => control.checked);
+            return check(String(selections) === 'false,false,true', {selections});
+        });
+    test('AD-ONLY', 'C09', 'GPT-4o Sat AD', '专业模式只显示 AD 与 MD',
+        '显示 Moon AD 及 Sat MD，未补造 PD', () => {
+            filter({}, 'presetPro');
+            const out = put({dasha: ad});
+            return check(/Sat MD/.test(out) && /Moon AD/.test(out) && !out.includes('2027-02-14'),
+                {hasSat: /Sat MD/.test(out), hasMoon: /Moon AD/.test(out), inventedPD: out.includes('2027-02-14')});
+        });
+    test('DATE-INVALID', 'P2-02', 'GPT-4o MD 首日改为 2016-99-99', '框3合并',
+        '非法日期不得作为有效大运输出，应明确提示', () => {
+            const out = put({dasha: md.replace('2016-01-24', '2016-99-99')});
+            return check(!out.includes('2016-99-99') && /⚠|失败|日期/.test(notice()),
+                {invalidPrinted: out.includes('2016-99-99'), notice: notice()});
+        });
+    test('DATE-INVERTED', 'P2-02', 'GPT-4o Sat MD 单独提取，结束年改为 2015', '框3合并',
+        '倒置区间不作为有效大运输出，应明确提示', () =>
+            reject({dasha: 'Vimsottari Dasa:\nMaha Dasas:\n' +
+                md.match(/^ +Sat:.*$/m)[0].replace('2035-01-24', '2015-01-24')}, /日期|大运|区间|时间/));
+    test('TRANSIT-RANGE', 'P2-03', 'GPT-4o Transit 的首个 6th 改成 13th', '解析行运表',
+        '第13宫不作为有效宫位输出', () => {
+            const actual = parser.parseTransitData(f('transit').replace('6th', '13th'))['太阳'];
+            return check(actual?.house !== '13', {actual});
+        });
+    test('NAME-SPACE', 'P1-06', 'GPT-5 D1 的 AL 首个列间隔改为制表符', '框1确认启用 AL 并生成',
+        'AL 后可用制表符且保持结果', () => {
+            filter({fAL: true});
+            const out = put({full: B.replace(/^AL +/m, 'AL\t')});
+            return check(/^AL\s/m.test(out), {hasAL: /^AL\s/m.test(out)});
+        });
+    test('NAME-SCOPE', 'P1-06', 'GPT-5 D1 中的 Mrityu 与 Mrityu Sphuta', '只确认开启 Other Upagraha',
+        '保留 Mrityu，关闭的 Mrityu Sphuta 不因名称重叠保留', () => {
+            filter({fOtherUpagraha: true, fOtherSphuta: false});
+            const out = put({full: B});
+            const upagraha = /^Mrityu\s+\d/m.test(out);
+            const sphuta = /^Mrityu Sphuta\s/m.test(out);
+            return check(upagraha && !sphuta, {upagraha, sphuta});
+        });
+    test('SUP-DIV-FILTER', 'P1-05', '旧路径的诊断输入，由 GPT-4o D1 后接全盘 Chara 表构造',
+        '直接调用合并解析器；定制关闭 Chara；分别从框1、框2传入',
+        '关闭的表格不能从任一入口进入成品。框2可拒绝职责外的表格', () => {
+            const mix = A + full.split('\n').slice(102, 113).join('\n');
+            const filters = {...getFilterState(), charaKaraka: false};
+            const fromFull = /Chara karaka/.test(parser.mergeAll(mix, '', '', '', filters, false));
+            const fromDiv = /Chara karaka/.test(parser.mergeAll('', mix, '', '', filters, false));
+            return check(!fromFull && !fromDiv, {fromFull, fromDiv});
+        });
+    test('BIRTH-ZONE', 'P1-07', 'GPT-4o 全盘把原 Time Zone 行挪到 Place 后、删除城市续行',
+        '解析出生信息', '时区作为独立字段保留，不进入 Place', () => {
+            const altered = full.replace(/^Time Zone:.*\n/m, '')
+                .replace(/^ +San Francisco.*$/m, full.match(/^Time Zone:.*$/m)[0]);
+            const birth = parser.extractBirthInfo(altered, false);
+            const zone = /^Time Zone:/m.test(birth), swallowed = /^Place:.*Time Zone:/m.test(birth);
+            return check(zone && !swallowed, {zone, swallowed});
+        });
+    const genders = out => out.match(/^Gender:\s*.+$/gmi) || [];
+    test('GENDER-DEFAULT', 'C10 P1-07', 'GPT-4o 全盘，原文无 Gender', '保持初始性别选择后生成',
+        '初始为 Not specified，输出无 Gender', () => {
+            const selected = document.querySelector('[name="gender"]:checked')?.value;
+            const out = put({full});
+            return check(!genders(out).length && /^(not[_ -]?specified|unspecified)$/i.test(selected || ''),
+                {selected, genders: genders(out)}, 'NOT IMPLEMENTED');
+        });
+    for (const [id, rawGender, selection] of [['SAME', 'Male', 'male'], ['CONFLICT', 'Female', 'male']]) {
+        test('GENDER-' + id, 'C10 P1-07', 'GPT-4o 全盘 Natal Chart 后插入 ' + rawGender,
+            '显式选择 Male，再合并', id === 'SAME' ? '只输出一个 Male' : '拒绝并提示性别冲突，无成功历史', () => {
+                click('[name="gender"][value="' + selection + '"]');
+                const text = full.replace('Natal Chart\n', 'Natal Chart\nGender: ' + rawGender + '\n');
+                if (id === 'CONFLICT') return reject({full: text}, /性别|gender/i);
+                const result = genders(put({full: text}));
+                return check(result.length === 1 && /Male$/.test(result[0]), {result});
+            });
+    }
+    test('GENDER-NO-TITLE', 'C10 P1-07', 'GPT-4o 全盘仅移除 Natal Chart 行',
+        '显式选择 Male 后合并', '原文无性别时补充一条 Male', () => {
+            click('[name="gender"][value="male"]');
+            const result = genders(put({full: full.replace(/^Natal Chart\n/m, '')}));
+            return check(result.length === 1 && /Male$/.test(result[0]), {result});
+        });
+    test('HISTORY-LIMIT', 'C04', 'GPT-4o D1；21 次仅改变 Sun 经度的合法秒值',
+        '生成21条不同文本后查看历史', '历史恰有20个不同结果且为最新20条', () => {
+            const outputs = [];
+            for (let i = 0; i < 21; i++) {
+                const modified = A.replace(/^(Sun[^\n]*?')\s+\d\d\.\d\d"/m,
+                    '$1 ' + String(i).padStart(2, '0') + '.00"');
+                outputs.push(put({full: modified}));
+            }
+            const rows = history();
+            return check(new Set(outputs).size === 21 && JSON.stringify(rows.map(r => r.content)) ===
+                JSON.stringify(outputs.slice(1).reverse()), {distinctOutputs: new Set(outputs).size, count: rows.length});
+        });
+    test('HISTORY-RECENT', 'C04', '两套真实 D1', 'A、B、A 依次生成，测试时钟每次推进1秒',
+        '只保留两条，A 更新记录时间并移至首位', () => {
+            const OriginalDate = Date;
+            let tick = 0;
+            window.Date = class extends OriginalDate {
+                constructor(...args) { super(...(args.length ? args : [1700000000000 + tick * 1000])); }
+                static now() { return 1700000000000 + tick * 1000; }
+            };
+            try {
+                const first = put({full: A}), time = history()[0]?.time;
+                tick++; put({full: B});
+                tick++; put({full: A});
+                const rows = history();
+                const current = rows.find(row => row.content === first);
+                return check(rows.length === 2 && rows[0]?.content === first && current?.time !== time,
+                    {count: rows.length, firstIsA: rows[0]?.content === first, timeRefreshed: current?.time !== time});
+            } finally { window.Date = OriginalDate; }
+        });
+    test('HISTORY-SNAPSHOT', 'C11', '两套真实 D1', '生成 A，随后换输入 B 并开启 AL，再打开历史首项',
+        '恢复 A 成品，保留当前输入及筛选，不保存原始工作会话', () => {
+            const snapshot = put({full: A});
+            inputs({full: B}); filter({fAL: true});
+            const before = ['pasteFull','pasteDivisional','pasteDasha','pasteTransit'].map(id => el(id).value);
+            const filterBefore = getFilterState();
+            handler('openHistoryModal()'); click('#historyList .history-item');
+            const preserved = before.every((v,i) => el(['pasteFull','pasteDivisional','pasteDasha','pasteTransit'][i]).value === v);
+            const filtersPreserved = JSON.stringify(getFilterState()) === JSON.stringify(filterBefore);
+            const storesRaw = Object.values(history()[0] || {}).some(v => v === A || v === B);
+            return check(el('outputText').value === snapshot && preserved && filtersPreserved && !storesRaw,
+                {restored: el('outputText').value === snapshot, preserved, filtersPreserved, storesRaw});
+        });
+    test('HISTORY-LABEL', 'C11', 'GPT-4o 独立 D1', '生成、打开历史，选择首项，检查持续可见的输出标题或状态',
+        '当前结果明确标识为历史快照', () => {
+            put({full: A});
+            handler('openHistoryModal()'); click('#historyList .history-item');
+            const label = [...document.querySelectorAll('.output-area, .action-bar')]
+                .map(node => node.innerText).join('\n');
+            const labelled = /历史快照|历史结果|history snapshot/i.test(label);
+            return check(labelled, {labelled}, 'NOT IMPLEMENTED');
+        });
+    test('HISTORY-DOM', 'P1-08', 'js/app.js 静态防御性检查', '检查历史预览是否将记录字段拼接进 HTML 写入点',
+        '预览以文本方式渲染；用户字段不进入 innerHTML 模板', () => {
+            const body = appSource.split('function openHistoryModal()')[1]?.split('function loadHistory')[0] || '';
+            const unsafeSink = /\$\{item\.(preview|time|content)\}/.test(body) && /\.innerHTML\s*=\s*html\b/.test(body);
+            return check(!unsafeSink, {unsafeSink, method: 'static inspection'});
+        });
+    test('STORAGE-SHAPE', 'P2-04', 'GPT-4o D1；浏览器本地历史设为 JSON 对象',
+        '合并并打开历史', '生成结果可用，历史界面可恢复，脚本没有未处理异常', () => {
+            localStorage.setItem('jhoraHistory', '{}');
+            const out = put({full: A});
+            let error = '';
+            const onError = event => { error = event.message; event.preventDefault(); };
+            window.addEventListener('error', onError);
+            try { handler('openHistoryModal()'); }
+            finally { window.removeEventListener('error', onError); }
+            return check(tags(out).includes('D1') && !error && !/生成出错/.test(notice()),
+                {generated: tags(out).includes('D1'), error, notice: notice()});
+        });
+    test('STORAGE-QUOTA', 'P2-04', 'GPT-4o D1；模拟存储拒绝', '生成时历史写入抛出 QuotaExceededError',
+        '结果仍可用，提示只针对保存失败且不声称已保存', () => {
+            Storage.prototype.setItem = () => { throw new DOMException('模拟配额不足', 'QuotaExceededError'); };
+            const out = put({full: A}), info = notice();
+            return check(tags(out).includes('D1') && /历史|保存/.test(info) && !/已自动保存|生成出错/.test(info),
+                {generated: tags(out).includes('D1'), info});
+        });
+    for (const [action, close] of [
+        ['cancel', () => filterEnd('取消')],
+        ['close', () => click('#filterModal .close-btn')],
+        ['overlay', () => el('filterModal').click()]
+    ]) {
+        test('FILTER-' + action, 'C12 P1-10', 'GPT-4o D1（含 AL）',
+            '打开极简筛选，开启 AL，使用 ' + action + ' 关闭再生成',
+            '未确认 AL 继续关闭；预设标识保持；结果不含 AL', () => {
+                const before = el('modeBadge').textContent;
+                handler('openFilterModal()'); checked('fAL', true); close();
+                const out = put({full: A}), leaked = /^AL\s/m.test(out);
+                return check(!leaked && el('modeBadge').textContent === before,
+                    {leaked, before, badge: el('modeBadge').textContent});
+            });
+    }
+    test('FILTER-PRESET-DRAFT', 'C12 P1-10', '极简切换专业，随后取消',
+        '打开弹窗并切换预设，观察未确认徽章与取消后的输出',
+        '徽章不预先变化，取消后极简仍生效', () => {
+            const before = el('modeBadge').textContent;
+            handler('openFilterModal()'); el('presetPro').click();
+            const draft = el('modeBadge').textContent;
+            filterEnd('取消');
+            const leaked = /^AL\s/m.test(put({full: A}));
+            return check(before === draft && !leaked, {before, draft, leaked});
+        });
+    test('FILTER-RESET-DRAFT', 'C12 P1-10', '专业模式后打开弹窗重置',
+        '确认专业，再在新草稿重置，取消后生成',
+        '取消恢复默认后仍保留已确认专业选项', () => {
+            filter({}, 'presetPro');
+            handler('openFilterModal()'); handler('resetAllFilters()'); filterEnd('取消');
+            const retained = /^AL\s/m.test(put({full: A}));
+            return check(retained, {retained, badge: el('modeBadge').textContent});
+        });
+    test('FILTER-CONFIRM', 'C12', 'GPT-4o D1；勾选 AL',
+        '确定后生成', 'AL 生效且输入字节未改动', () => {
+            inputs({full: A}); filter({fAL: true});
+            const included = /^AL\s/m.test(generate());
+            return check(included && el('pasteFull').value === A, {included, retained: el('pasteFull').value === A});
+        });
+    test('COPY-FAIL', 'P2-05', 'GPT-4o D1；模拟 Clipboard 写入和旧复制接口均失败',
+        '生成，点击复制成品，等待降级逻辑', '不能提示已经复制或进入已复制弹窗', async () => {
+            put({full: A});
+            Object.defineProperty(navigator, 'clipboard', {value: {writeText: async () => { throw new Error('denied'); }}});
+            document.execCommand = () => false;
+            handler('copyAndShowModal()'); await new Promise(resolve => setTimeout(resolve, 0));
+            const opened = el('aiModal').classList.contains('open');
+            return check(!opened && !/已复制/.test(notice()) && /失败|手动|无法/.test(notice()),
+                {opened, notice: notice()});
+        });
+    test('POPUP-FAIL', 'P2-05', '模拟 window.open 被阻止',
+        '通过复制成品入口打开 AI 平台弹窗并点击 Gemini', '拦截后应给出反馈，不能报已打开', async () => {
+            put({full: A});
+            Object.defineProperty(navigator, 'clipboard', {value: {writeText: async () => {}}});
+            handler('copyAndShowModal()'); await Promise.resolve();
+            window.open = () => null;
+            handler("openAI('gemini')");
+            return check(!/已打开/.test(notice()) && /拦截|失败|无法/.test(notice()), {notice: notice()});
+        });
+    test('EXPORT', 'C11 P2-05', 'GPT-4o D1 历史快照',
+        '恢复快照后触发 TXT 导出；读取实际下载的内容', 'TXT 解码结果等于快照文本', () => {
+            const text = put({full: A}); inputs({full: B});
+            handler('openHistoryModal()'); click('#historyList .history-item');
+            handler('exportTxt()');
+            return text.trim(); // run.py obtains the browser download and checks bytes.
+        });
+    window.regressionCases = cases;
+}
