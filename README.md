@@ -89,7 +89,3 @@ cd jhora
     ├── app.js          # UI 逻辑 + 筛选 + 操作
     └── jhora-parser.js # 星盘解析引擎
 ```
-
-## 📄 License
-
-MIT
