@@ -1,0 +1,74 @@
+Body                    Longitude        Nakshatra Pada Rasi Navamsa
+
+Lagna                   26 Ge 42' 50.43" Puna      3    Ge   Ge
+Sun - AK                29 Ar 14' 31.11" Krit      1    Ar   Sg
+Moon - PK                9 Cn 09' 32.53" Push      2    Cn   Vi
+Mars - MK               15 Pi 51' 13.67" UBha      4    Pi   Sc
+Mercury - GK             3 Ar 25' 31.74" Aswi      2    Ar   Ta
+Jupiter - DK             2 Ta 56' 15.11" Krit      2    Ta   Cp
+Venus - BK              23 Ar 21' 14.10" Bhar      4    Ar   Sc
+Saturn - AmK            23 Aq 28' 42.98" PBha      2    Aq   Ta
+Rahu - PiK              19 Pi 36' 59.74" Reva      1    Pi   Sg
+Ketu                    19 Vi 36' 59.74" Hast      3    Vi   Ge
+Uranus                  28 Ar 56' 57.28" Krit      1    Ar   Sg
+Neptune                  5 Pi 06' 18.84" UBha      1    Pi   Le
+Pluto (R)                7 Cp 53' 41.20" USha      4    Cp   Pi
+Maandi                   6 Vi 26' 49.63" UPha      3    Vi   Aq
+Gulika                  25 Le 41' 58.36" PPha      4    Le   Sc
+Bhava Lagna             27 Ge 40' 37.34" Puna      3    Ge   Ge
+Hora Lagna              26 Le 16' 09.06" PPha      4    Le   Sc
+Ghati Lagna             22 Aq 02' 44.25" PBha      1    Aq   Ar
+Vighati Lagna            0 Le 55' 40.19" Magh      1    Le   Ar
+Varnada Lagna           26 Sc 42' 50.43" Jye       4    Sc   Pi
+Sree Lagna               4 Sg 00' 28.69" Mool      2    Sg   Ta
+Pranapada Lagna          1 Le 05' 05.69" Magh      1    Le   Ar
+Indu Lagna               9 Ta 09' 32.53" Krit      4    Ta   Pi
+Bhrigu Bindu            14 Ta 23' 16.13" Rohi      2    Ta   Ta
+Dhooma                  12 Vi 34' 31.11" Hast      1    Vi   Ar
+Vyatipata               17 Li 25' 28.89" Swat      4    Li   Pi
+Parivesha               17 Ar 25' 28.89" Bhar      2    Ar   Vi
+Indra Chapa             12 Pi 34' 31.11" UBha      3    Pi   Li
+Upaketu                 29 Pi 14' 31.11" Reva      4    Pi   Pi
+Kaala                   19 Li 05' 05.13" Swat      4    Li   Pi
+Mrityu                  10 Ge 17' 28.41" Ardr      2    Ge   Cp
+Artha Prahara            2 Cn 35' 09.20" Puna      4    Cn   Cn
+Yama Ghantaka           23 Cn 47' 08.46" Asre      3    Cn   Aq
+Prana Sphuta             9 Sc 16' 10.51" Anu       2    Sc   Vi
+Deha Sphuta              8 Sc 58' 18.58" Anu       2    Sc   Vi
+Mrityu Sphuta           29 Aq 08' 19.60" PBha      3    Aq   Ge
+Sookshma TriSphuta      17 Ta 22' 48.70" Rohi      3    Ta   Ge
+Tithi Sphuta             9 Ge 55' 01.42" Ardr      1    Ge   Sg
+Yoga Sphuta (Sun-Moon)   8 Le 24' 03.64" Magh      3    Le   Ge
+Rahu Tithi Sphuta       20 Aq 22' 28.63" PBha      1    Aq   Ar
+Kshetra Sphuta          27 Cn 57' 01.30" Asre      4    Cn   Pi
+Beeja Sphuta            25 Ge 32' 00.32" Puna      2    Ge   Ta
+TriSphuta                1 Pi 34' 21.32" PBha      4    Pi   Cn
+ChatusSphuta             0 Ar 48' 52.42" Aswi      1    Ar   Ar
+PanchaSphuta            20 Pi 25' 52.17" Reva      2    Pi   Cp
+AL                      10 Cp 08' 13.05" Srav      1    Cp   Ar
+A2                      21 Ge 36' 14.63" Puna      1    Ge   Ar
+A3                       1 Cp 46' 11.78" USha      2    Cp   Cp
+A4                      10 Li 08' 13.05" Swat      2    Li   Cp
+A5                      19 Li 59' 37.77" Swat      4    Li   Pi
+A6                       4 Cn 59' 36.91" Push      1    Cn   Le
+A7                       9 Vi 09' 39.78" UPha      4    Vi   Pi
+A8                      20 Pi 14' 35.53" Reva      2    Pi   Cp
+A9                      12 Ar 31' 09.05" Aswi      4    Ar   Cn
+A10                      9 Ge 09' 39.78" Ardr      1    Ge   Sg
+A11                      4 Aq 59' 36.91" Dhan      4    Aq   Sc
+UL                      19 Pi 59' 37.77" Reva      1    Pi   Sg
+V2                      26 Sg 42' 50.43" USha      1    Sg   Sg
+V3                      26 Pi 42' 50.43" Reva      4    Pi   Pi
+V4                      26 Ar 42' 50.43" Krit      1    Ar   Sg
+V5                      26 Cn 42' 50.43" Asre      4    Cn   Pi
+V6                      26 Le 42' 50.43" UPha      1    Le   Sg
+V7                      26 Sc 42' 50.43" Jye       4    Sc   Pi
+V8                      26 Sg 42' 50.43" USha      1    Sg   Sg
+V9                      26 Pi 42' 50.43" Reva      4    Pi   Pi
+V10                     26 Ar 42' 50.43" Krit      1    Ar   Sg
+V11                     26 Cn 42' 50.43" Asre      4    Cn   Pi
+V12                     26 Le 42' 50.43" UPha      1    Le   Sg
+Kunda                    3 Li 50' 04.92" Chit      4    Li   Sc
+Yoga Sphuta             11 Sc 44' 03.64" Anu       3    Sc   Li
+Avayoga Sphuta          18 Ta 24' 03.64" Rohi      3    Ta   Ge
+
