@@ -254,16 +254,8 @@ function generateOutput(only = null) {
     const filters = getFilterState();
     const keepFullBirth = document.getElementById('fKeepFullBirth').checked;
     try {
-        const {text, warning} = window.JhoraParser.buildOutput(inputs, filters, keepFullBirth, only);
-        let result = text;
-        if (!only && /Natal Chart\n/.test(result)) {
-            const gender = document.querySelector('input[name="gender"]:checked')?.value;
-            const label = gender === 'male' ? 'Male' : 'Female';
-            result = result.replace(/(Natal Chart\n)/, `$1Gender: ${label}\n`);
-        }
-        if (!filters.otherSphuta) {
-            result = result.split('\n').filter(line => !line.includes('Rahu Tithi Sphuta')).join('\n');
-        }
+        const gender = document.querySelector('input[name="gender"]:checked')?.value;
+        const {text: result, warning} = window.JhoraParser.buildOutput(inputs, filters, keepFullBirth, only, gender);
 
         output.value = result;
         if (!only) {

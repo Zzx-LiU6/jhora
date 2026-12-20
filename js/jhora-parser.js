@@ -12,259 +12,219 @@ function isLongitudeRow(line) {
     return /^[A-Za-z]/.test(line) && LONGITUDE_POSITION.test(line);
 }
 
+function bodyName(line) {
+    return line.trim().split(LONGITUDE_POSITION, 1)[0].trimEnd()
+        .replace(/\s*-\s*(?:AK|AmK|BK|MK|PiK|PK|GK|DK)\s*$/i, '')
+        .replace(/\s*\(R\)$/i, '').trim().replace(/\s+/g, ' ')
+        .replace(/^Yoga Sphuta\s*\(Sun\s*-\s*Moon\)$/i, 'Yoga Sphuta');
+}
+
 function requireBodies(lines, box, type) {
-    const names = new Set(lines.filter(isLongitudeRow).map(line =>
-        line.split(LONGITUDE_POSITION, 1)[0].replace(/\s*-\s*[A-Za-z]+$/, '').replace(/\s+\(R\)$/i, '')));
+    const names = new Set(lines.filter(isLongitudeRow).map(bodyName));
     const missing = REQUIRED_BODIES.filter(name => !names.has(name));
     if (missing.length) throw new Error(`${box} ${type} 缺少必需星体：${missing.join('、')}`);
 }
 
-window.JhoraParser = {
-    extractBirthInfo: function(text, keepFull) {
-        console.log('🔍 extractBirthInfo 收到 keepFull:', keepFull);
-        const lines = text.split('\n');
-        let birthLines = [];
-        let i = 0;
+const SUPPLEMENT_HEADERS = {
+    charaKaraka: /^Chara\s+karaka\b/i,
+    ashtakavarga: /^Ashtakavarga\b/i,
+    shadbala: /^Planet\s+Shadbala\b/i,
+    vaiseshikamsa: /^Vaiseshikamsas?\b/i,
+    vimsopaka: /^Vimsopaka\b/i,
+    removed: /^(?:Sodhya Pinda|Rasi Pinda|Graha Pinda|Planet\s+(?:Age|Activity)\b)/i
+};
+const DASA_BOUNDARY = /^(?:[A-Za-z][A-Za-z -]*\s+Dasa\b(?!\s+Varga\b)|Sudasa\b)/i;
+const ASCII_CHART_LINE = /^(?:\+-+|\|)/;
+const ASHTAKAVARGA_COLUMNS = /^Ar\s+Ta\s+Ge\s+Cn\s+Le\s+Vi\s+Li\s+Sc\s+Sg\s+Cp\s+Aq\s+Pi$/;
+const SUPPLEMENT_ROWS = {
+    charaKaraka: /^(?:AK|AmK|BK|MK|PiK|PK|GK|DK)(?=\s|$)/,
+    ashtakavarga: /^(?:As|Su|Mo|Ma|Me|Ju|Ve|Sa)(?=\s|$)/,
+    shadbala: /^(?:Sun|Moon|Mars|Mercury|Jupiter|Venus|Saturn)(?=\s|$)/,
+    vaiseshikamsa: /^(?:Sun|Moon|Mars|Mercury|Jupiter|Venus|Saturn|Rahu|Ketu)(?=\s|$)/,
+    vimsopaka: /^(?:Sun|Moon|Mars|Mercury|Jupiter|Venus|Saturn|Rahu|Ketu)(?=\s|$)/
+};
 
-        // 核心白名单
-        const keepPrefixes = [
-            'Natal Chart',
-            'Gender:',
-            'Date:',
-            'Time:',
-            'Time Zone:',
-            'Nakshatra:',
-            'Ayanamsa:'
-        ];
+function supplementType(line) {
+    return Object.keys(SUPPLEMENT_HEADERS).find(type => SUPPLEMENT_HEADERS[type].test(line));
+}
 
-        // 如果 keepFull 为 true，额外保留这些
-        const fullPrefixes = [
-            'Lunar Yr-Mo:',
-            'Tithi:',
-            'Vedic Weekday:',
-            'Yoga:',
-            'Karana:',
-            'Hora Lord:',
-            'Sunrise:',
-            'Sunset:',
-            'Sidereal Time:'
-        ];
+function splitSupplementRow(type, line, header) {
+    const trimmed = line.trim();
+    if (type === 'charaKaraka') {
+        return trimmed.match(/^(\S+)\s+(Sun|Moon|Mars|Mercury|Jupiter|Venus|Saturn|Rahu|Ketu)\s+(\S.*)$/)?.slice(1);
+    }
+    if (type === 'vaiseshikamsa') {
+        // 两列均左对齐，缺值应体现为空白列，不能把后一个词移到前一列。
+        const first = header.search(/Dasa Varga/i);
+        const second = header.search(/Shodasa Varga/i);
+        const cells = [line.slice(0, first).trim(), line.slice(first, second).trimEnd(), line.slice(second).trimEnd()];
+        const splitToken = [first, second].some(index => /\S/.test(line[index - 1] || '') && /\S/.test(line[index] || ''));
+        return !splitToken && SUPPLEMENT_ROWS[type].test(cells[0]) && !/\s/.test(cells[0]) &&
+            cells.slice(1).every(cell => !cell || /^\d+-[A-Za-z]+(?:[ -][A-Za-z]+)*$/.test(cell)) ? cells : null;
+    }
+    if (type === 'vimsopaka') {
+        const match = trimmed.match(/^(\S+)((?:\s+\d+(?:\.\d+)?\s+\(\d+(?:\.\d+)?%\)){4})$/);
+        return match && [match[1], ...match[2].match(/\d+(?:\.\d+)?\s+\(\d+(?:\.\d+)?%\)/g)];
+    }
+    // Shadbala 和 Ashtakavarga 的数字单元格不能靠移动位置补齐。
+    const cells = trimmed.split(/\s+/);
+    const numeric = type === 'ashtakavarga' ? /^\d+\*?$/ : /^\d+(?:\.\d+)?$/;
+    return cells.slice(1).every(value => numeric.test(value)) ? cells : null;
+}
 
-        while (i < lines.length) {
-            const trimmed = lines[i].trim();
-            if (!trimmed) { i++; continue; }
-
-            if (/^[A-Z]:\\/.test(trimmed)) { i++; continue; }
-            if (/^E:\\/.test(trimmed)) { i++; continue; }
-            if (/^C:\\/.test(trimmed)) { i++; continue; }
-
-            if (/^Body\s+Longitude/.test(trimmed)) break;
-            if (/Chara karaka|Ashtakavarga/i.test(trimmed)) break;
-            if (/^\+-+/.test(trimmed)) break;
-
-            // Place: 行特殊处理
-            if (trimmed.startsWith('Place:')) {
-                const coords = trimmed.replace(/^Place:\s*/, '').trim();
-                let city = '';
-                if (i + 1 < lines.length) {
-                    const nextLine = lines[i + 1].trim();
-                    if (nextLine && !/^[A-Za-z]+:/.test(nextLine)) {
-                        city = nextLine;
-                        i++;
-                    }
-                }
-                const merged = city ? `Place: ${coords} (${city})` : `Place: ${coords}`;
-                birthLines.push(merged);
-                i++;
-                continue;
+function formatSupplement({type, raw}) {
+    const [header, ...data] = raw;
+    let rows = data.filter(line => line.trim());
+    let columns, title;
+    switch (type) {
+        case 'charaKaraka':
+            columns = header.trim().match(/^(Chara\s+karaka)\s+(Planet)\s+(Meaning of portfolio)$/i)?.slice(1);
+            break;
+        case 'ashtakavarga':
+            title = header.trim();
+            if (ASHTAKAVARGA_COLUMNS.test(rows[0]?.trim())) {
+                // 原表星体标识列没有列名，输出也保留空表头。
+                columns = ['', ...rows.shift().trim().split(/\s+/)];
             }
-
-            // 检查核心白名单
-            const shouldKeep = keepPrefixes.some(p => trimmed.startsWith(p));
-            if (shouldKeep) {
-                birthLines.push(trimmed);
-                i++;
-                continue;
-            }
-
-            // 如果勾选了“保留完整出生信息”，检查扩展白名单
-            if (keepFull) {
-                const shouldKeepFull = fullPrefixes.some(p => trimmed.startsWith(p));
-                if (shouldKeepFull) {
-                    birthLines.push(trimmed);
-                }
-            }
-
-            i++;
+            break;
+        case 'shadbala':
+            columns = header.trim().match(/^(Planet)\s+(Shadbala)\s+(In rupas)\s+(% Strength)\s+(IshtaPhala)\s+(KashtaPhala)$/i)?.slice(1);
+            break;
+        case 'vaiseshikamsa':
+            columns = header.trim().match(/^(Vaiseshikamsas?)\s+(Dasa Varga \(\d+\))\s+(Shodasa Varga \(\d+\))$/i)?.slice(1);
+            break;
+        case 'vimsopaka':
+            columns = header.trim().match(/^(Vimsopaka)\s+(Dasa Varga \(\d+\))\s+(Shodasa Varga \(\d+\))\s+(Sapta Varga \(\d+\))\s+(Shad Varga \(\d+\))$/i)?.slice(1);
+            break;
+    }
+    if (columns && rows.length) {
+        const cells = rows.map(line => splitSupplementRow(type, line, header));
+        if (cells.every(row => row?.length === columns.length && row.every(cell => !cell.includes('|')))) {
+            const lines = [columns, ...cells].map(row => row.join(' | ').trimEnd());
+            return {text: (title ? [title, ...lines] : lines).join('\n')};
         }
+    }
+    return {text: raw.join('\n'), warning: `${header.trim()} 的列边界无法可靠确认，已保留原格式`};
+}
 
-        return birthLines.join('\n').trim();
+function resolveBirthGender(lines, gender) {
+    const original = lines.filter(line => /^Gender\s*:\s*\S/i.test(line));
+    const values = new Set(original.map(line => line.slice(line.indexOf(':') + 1).trim().toLowerCase()));
+    const selected = gender === 'male' ? 'Male' : gender === 'female' ? 'Female' : '';
+    if (values.size > 1 || (selected && values.size && !values.has(selected.toLowerCase()))) {
+        throw new Error('性别冲突：请核对原文 Gender 与当前选择');
+    }
+    if (!original.length && selected) {
+        const index = /^Natal Chart$/i.test(lines[0]) ? 1 : 0;
+        lines.splice(index, 0, 'Gender: ' + selected);
+        return lines;
+    }
+    const first = lines.indexOf(original[0]);
+    return lines.filter((line, index) => !/^Gender\s*:/i.test(line) || index === first);
+}
+
+window.JhoraParser = {
+    extractBirthInfo: function(text, keepFull, gender = 'unspecified') {
+        const coreFields = new Set(['gender', 'date', 'time', 'time zone', 'place', 'nakshatra', 'ayanamsa']);
+        const extraFields = new Set(['lunar yr-mo', 'tithi', 'vedic weekday', 'yoga', 'karana', 'hora lord',
+            'sunrise', 'sunset', 'sidereal time']);
+        const result = [];
+        let keepContinuation = false;
+        for (const raw of text.split(/\r?\n/)) {
+            const line = raw.trim();
+            if (!line) { keepContinuation = false; continue; }
+            if (/^Body\b/i.test(line) || ASCII_CHART_LINE.test(line) || DASA_BOUNDARY.test(line) ||
+                supplementType(line)) break;
+            if (/^[A-Z]:\\/i.test(line)) { keepContinuation = false; continue; }
+            if (/^Natal Chart$/i.test(line)) {
+                result.push(line);
+                keepContinuation = false;
+                continue;
+            }
+
+            const field = line.match(/^([A-Za-z][A-Za-z0-9 .()/-]*):/);
+            if (field) {
+                const name = field[1].trim().toLowerCase();
+                const keep = coreFields.has(name) || (keepFull && extraFields.has(name));
+                if (keep && (name !== 'gender' || /:\s*\S/.test(line))) result.push(line);
+                keepContinuation = keep && name !== 'gender';
+            } else if (keepContinuation && /^\s/.test(raw)) {
+                result.push(raw.trimEnd());
+            } else {
+                keepContinuation = false;
+            }
+        }
+        return resolveBirthGender(result, gender).join('\n');
     },
 
-extractBodyLongitudeBlocks: function(text, filters, box = '分盘') {
-    const lines = text.split('\n');
-    const blocks = [];
-    let currentBlock = [];
-    let header = '';
-    let inBodyList = false;
-    let inSupplementary = false;
-    let supplementaryLines = [];
-    let currentSupplementType = '';
-    let prevSupplementType = '';
+    extractBodyLongitudeBlocks: function(text, filters, box = '分盘') {
+        const blocks = [];
+        let body = null;
+        let supplement = null;
 
-    function finishBodyList() {
-        if (inBodyList) blocks.push({ header, lines: currentBlock });
-        currentBlock = [];
-        inBodyList = false;
-    }
-
-    const f = filters || { 
-        charaKaraka: true, 
-        ashtakavarga: true, 
-        vimsopaka: true,
-        shadbala: false, 
-        vaiseshikamsa: false 
-    };
-
-    function getSupplementType(line) {
-        if (/^Chara karaka/i.test(line)) return 'charaKaraka';
-        if (/Ashtakavarga/i.test(line)) return 'ashtakavarga';
-        if (/Vimsopaka/i.test(line)) return 'vimsopaka';
-        if (/Shadbala/i.test(line)) return 'shadbala';
-        if (/Vaiseshikamsa/i.test(line)) return 'vaiseshikamsa';
-        if (/Sodhya Pinda|Rasi Pinda|Graha Pinda|Planet\s+Age|Planet\s+Activity/i.test(line)) return 'removed';
-        return 'other';
-    }
-
-    function shouldKeepSupplement(type) {
-        if (type === 'charaKaraka') return f.charaKaraka !== false;
-        if (type === 'ashtakavarga') return f.ashtakavarga !== false;
-        if (type === 'vimsopaka') return f.vimsopaka !== false;
-        if (type === 'shadbala') return f.shadbala === true;
-        if (type === 'vaiseshikamsa') return f.vaiseshikamsa === true;
-        if (type === 'removed') return false;
-        return false;
-    }
-
-    for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-
-        if (/^[A-Z]:\\/.test(trimmed)) continue;
-        if (/^E:\\/.test(trimmed)) continue;
-        if (/^C:\\/.test(trimmed)) continue;
-
-        if (box === '框2' && !/^Body\b/i.test(trimmed) && !(inBodyList && isLongitudeRow(trimmed))) {
-            throw new Error(`框2仅接受独立分盘经度表，发现其他内容：${trimmed}`);
-        }
-
-        if (/^\+-+/.test(trimmed)) {
-            finishBodyList();
-            if (inSupplementary && supplementaryLines.length > 0) {
-                blocks.push({ header: '=== 补充数据 ===', lines: supplementaryLines });
-                supplementaryLines = [];
-                inSupplementary = false;
-                currentSupplementType = '';
-                prevSupplementType = '';
+        function finishSupplement() {
+            if (supplement) {
+                if (supplement.keep) blocks.push({header: '=== 补充数据 ===', ...formatSupplement(supplement)});
+                supplement = null;
             }
-            continue;
         }
 
-        if (VIMSOTTARI_HEADER.test(trimmed) || /^(?:Moola Dasa|Ashtottari Dasa|Kalachakra Dasa|Narayana Dasa|Sudasa)/i.test(trimmed)) {
-            finishBodyList();
-            if (supplementaryLines.length > 0) {
-                blocks.push({ header: '=== 补充数据 ===', lines: supplementaryLines });
-                supplementaryLines = [];
-            }
-            inSupplementary = false;
-            currentSupplementType = '';
-            prevSupplementType = '';
-            continue;
-        }
-
-        const isSupplementary = /Ashtakavarga|Shadbala|Vaiseshikamsa|Vimsopaka|Chara karaka|Shodasa Varga|Sapta Varga|Shad Varga|Planet\s+Activity|Planet\s+Age|Sodhya Pinda|Rasi Pinda|Graha Pinda/i.test(trimmed);
-
-        if (/^Body\b/i.test(trimmed)) {
-            finishBodyList();
-            if (supplementaryLines.length) {
-                blocks.push({ header: '=== 补充数据 ===', lines: supplementaryLines });
-                supplementaryLines = [];
-            }
-            header = trimmed;
-            inBodyList = true;
-            inSupplementary = false;
-            currentSupplementType = '';
-            prevSupplementType = '';
-            continue;
-        }
-
-        if (isSupplementary && inBodyList) {
-            finishBodyList();
-            inSupplementary = true;
-            const type = getSupplementType(trimmed);
-            if (type === 'removed' || !shouldKeepSupplement(type)) {
-                currentSupplementType = 'skipped';
+        for (const raw of text.split(/\r?\n/)) {
+            const line = raw.trim();
+            if (!line) {
+                if (supplement) supplement.raw.push(raw);
                 continue;
             }
-            currentSupplementType = type;
-            prevSupplementType = type;
-            supplementaryLines.push(trimmed);
-            continue;
-        }
+            if (/^[A-Z]:\\/i.test(line)) continue;
+            if (box === '框2' && !/^Body\b/i.test(line) && !(body && isLongitudeRow(line))) {
+                throw new Error(`框2仅接受独立分盘经度表，发现其他内容：${line}`);
+            }
 
-        if (inSupplementary) {
-            if (trimmed === '') {
-                if (supplementaryLines.length > 0) {
-                    blocks.push({ header: '=== 补充数据 ===', lines: supplementaryLines });
-                    supplementaryLines = [];
-                }
-                inSupplementary = false;
-                currentSupplementType = '';
-                prevSupplementType = '';
+            if (/^Body\b/i.test(line)) {
+                finishSupplement();
+                body = {header: line, lines: []};
+                blocks.push(body);
+                continue;
+            }
+            if (ASCII_CHART_LINE.test(line)) {
+                // 跳过网格本身。网格之前的表可在后续遇到同结构数据时继续。
+                body = null;
+                continue;
+            }
+            if (DASA_BOUNDARY.test(line)) {
+                finishSupplement();
+                body = null;
                 continue;
             }
 
-            // 检测新的数据块标题
-            const newType = getSupplementType(trimmed);
-            if (newType !== 'other' && newType !== 'skipped' && newType !== currentSupplementType) {
-                if (supplementaryLines.length > 0) {
-                    blocks.push({ header: '=== 补充数据 ===', lines: supplementaryLines });
-                    supplementaryLines = [];
-                }
-                currentSupplementType = newType;
-                prevSupplementType = newType;
-                if (newType === 'removed' || !shouldKeepSupplement(newType)) {
-                    currentSupplementType = 'skipped';
+            const type = supplementType(line);
+            if (type) {
+                finishSupplement();
+                body = null;
+                const enabledByDefault = ['charaKaraka', 'ashtakavarga', 'vimsopaka'].includes(type);
+                supplement = {
+                    type, raw: [raw],
+                    keep: type !== 'removed' && (enabledByDefault ? filters?.[type] !== false : filters?.[type] === true)
+                };
+                continue;
+            }
+            if (supplement) {
+                const row = !line.endsWith(':') && SUPPLEMENT_ROWS[supplement.type]?.test(line);
+                const columnHeader = supplement.type === 'ashtakavarga' && /^(?:Ar|Ta|Ge|Cn|Le|Vi|Li|Sc|Sg|Cp|Aq|Pi)\s+(?:Ar|Ta|Ge|Cn|Le|Vi|Li|Sc|Sg|Cp|Aq|Pi)\b/.test(line);
+                if (row || columnHeader) {
+                    supplement.raw.push(raw);
                     continue;
                 }
-                supplementaryLines.push(trimmed);
-                continue;
+                finishSupplement();
             }
-
-            // 如果当前块是被丢弃的类型，跳过所有行
-            if (currentSupplementType === 'skipped') {
-                continue;
+            if (body) {
+                if (!isLongitudeRow(line)) throw new Error(`${box} 分盘经度行无法识别：${line}`);
+                body.lines.push(line);
             }
-
-            supplementaryLines.push(trimmed);
-            continue;
         }
-
-        if (inBodyList) {
-            if (!isLongitudeRow(trimmed)) {
-                throw new Error(`${box} 分盘经度行无法识别：${trimmed}`);
-            }
-            currentBlock.push(trimmed);
-        }
-    }
-
-    finishBodyList();
-    if (supplementaryLines.length > 0) {
-        blocks.push({ header: '=== 补充数据 ===', lines: supplementaryLines });
-    }
-
-    return blocks;
-},
+        finishSupplement();
+        return blocks;
+    },
 
     detectDivisionalType: function(headerText) {
         const match = headerText.match(/^Body\s+Longitude\s*\(in\s+D-(\d+)(?:\s+\([^()]+\))?\s*\)(?=\s|$)/i);
@@ -274,8 +234,6 @@ extractBodyLongitudeBlocks: function(text, filters, box = '分盘') {
     },
 
     filterBodyList: function(lines, filters) {
-        const keep = [];
-
         const userSelectableMap = {
             // 基础星体
             outer: ['Uranus', 'Neptune', 'Pluto'],
@@ -310,65 +268,16 @@ extractBodyLongitudeBlocks: function(text, filters, box = '分盘') {
             otherSphuta: ['Prana Sphuta', 'Deha Sphuta', 'Mrityu Sphuta', 'Sookshma TriSphuta', 'Tithi Sphuta', 'Rahu Tithi Sphuta', 'Kshetra Sphuta', 'Beeja Sphuta', 'TriSphuta', 'ChatusSphuta', 'PanchaSphuta']
         };
 
-        for (const line of lines) {
-            const trimmed = line.trim();
-            const firstWord = trimmed.match(/^([^\s\-]+)/)?.[1] || '';
-
-            // 1. 强制保留
-            if (REQUIRED_BODIES.includes(firstWord)) {
-                keep.push(line);
-                continue;
-            }
-
-            // 2. 检查用户是否勾选了某个选项
-            let userSelected = false;
-            for (const [key, keywords] of Object.entries(userSelectableMap)) {
-                if (filters[key]) {
-                    const matched = keywords.some(kw => {
-                        if (key === 'al') {
-                            // AL 精确匹配
-                            return trimmed === kw || trimmed.startsWith(kw + ' ');
-                        }
-                        if (key === 'ul') {
-                            return trimmed === kw || trimmed.startsWith(kw + ' ');
-                        }
-                        return trimmed.includes(kw);
-                    });
-                    if (matched) {
-                        keep.push(line);
-                        userSelected = true;
-                        break;
-                    }
-                }
-            }
-            if (userSelected) continue;
-
-            if (trimmed.includes('Rahu Tithi Sphuta')) {
-                continue;
-            }
-
-            // 3. 默认排除（excludeKeywords）
-            const excludeKeywords = [
-                'Sphuta', 'Tithi', 'Yoga', 'Avayoga',
-                'Bhava', 'Hora', 'Ghati', 'Vighati', 'Varnada',
-                'Sree', 'Pranapada', 'Indu', 'Bhrigu',
-                'Dhooma', 'Vyatipata', 'Parivesha', 'Indra Chapa',
-                'Upaketu', 'Kaala', 'Mrityu', 'Artha Prahara',
-                'Yama Ghantaka', 'AL', 'A2', 'A3', 'A4', 'A5',
-                'A6', 'A7', 'A8', 'A9', 'A10', 'A11', 'UL',
-                'V2', 'V3', 'V4', 'V5', 'V6', 'V7', 'V8',
-                'V9', 'V10', 'V11', 'V12', 'Kunda',
-                'Uranus', 'Neptune', 'Pluto',
-                'Maandi', 'Gulika'
-            ];
-
-            const hasExcludeKeyword = excludeKeywords.some(kw => trimmed.includes(kw));
-            if (!hasExcludeKeyword) {
-                keep.push(line);
-            }
-        }
-
-        return keep;
+        const categoryByName = new Map(Object.entries(userSelectableMap).flatMap(([key, names]) =>
+            names.map(name => [name, key])));
+        return lines.filter(line => {
+            const name = bodyName(line);
+            if (REQUIRED_BODIES.includes(name)) return true;
+            const category = categoryByName.get(name);
+            if (category) return Boolean(filters[category]);
+            // 未列入可选分类的 Sphuta（如 Prasna Marga Sphuta）维持原默认排除。
+            return !/Sphuta/i.test(name);
+        });
     },
 
     parseDashaBlocks: function(text) {
@@ -575,43 +484,46 @@ extractBodyLongitudeBlocks: function(text, filters, box = '分盘') {
             'Ketu': 'Ketu'
         };
 
-        const houseMap = {
-            '1st': '1', '2nd': '2', '3rd': '3', '4th': '4', '5th': '5',
-            '6th': '6', '7th': '7', '8th': '8', '9th': '9',
-            '10th': '10', '11th': '11', '12th': '12'
+        let columns = null;
+        const fail = message => {
+            if (strict) throw new Error('框4' + message);
         };
-
         for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed) continue;
-            if (/Planet\s+Tara/i.test(trimmed)) continue;
-            if (/^-+/.test(trimmed) || /^Reference:/i.test(trimmed)) continue;
+            const raw = line.trimEnd();
+            const trimmed = raw.trim();
+            if (!trimmed || /^-+$/.test(trimmed) || /^Reference:/i.test(trimmed)) continue;
 
-            let match = trimmed.match(/^(Sun|Moon|Mars|Mercury|Jupiter|Venus|Saturn|Rahu|Ketu)\s+/i);
-            if (!match) {
-                if (strict) throw new Error(`框4行运文本无法识别：${trimmed}`);
+            if (/^Planet\b/i.test(trimmed)) {
+                if (/^Planet\s+Tara\s+Murthi\s+House\s+Under vedha from\s+Causing vedha to$/i.test(trimmed)) {
+                    columns = {
+                        planetEnd: raw.search(/\bTara\b/i),
+                        houseStart: raw.search(/\bHouse\b/i),
+                        houseEnd: raw.search(/\bUnder vedha from\b/i)
+                    };
+                } else {
+                    columns = null;
+                    fail(`无法识别行运表头：${trimmed}`);
+                }
                 continue;
             }
 
-            const engName = match[1];
-            const cnName = planetMap[engName] || engName;
-
-            let houseMatch = trimmed.match(/\b(1st|2nd|3rd|4th|5th|6th|7th|8th|9th|10th|11th|12th)\b/);
-            if (!houseMatch) {
-                houseMatch = trimmed.match(/\b(\d+)(?:st|nd|rd|th)\s*(?:\(Good\))?/);
-            }
-            if (!houseMatch) {
-                if (strict) throw new Error(`框4行运记录缺少宫位：${trimmed}`);
+            if (!columns) {
+                fail('行运文本无法识别，请保留含 Planet 和 House 的原始表头');
                 continue;
             }
-
-            let houseNum = houseMap[houseMatch[1]] || houseMatch[1];
-            const isGood = /\(Good\)/i.test(trimmed);
-
-            result[cnName] = {
-                house: houseNum,
-                good: isGood
-            };
+            const planet = raw.slice(0, columns.planetEnd).trim();
+            const displayName = Object.hasOwn(planetMap, planet) ? planetMap[planet] : null;
+            if (!displayName) {
+                fail(`行运记录的 Planet 列无法识别：${trimmed}`);
+                continue;
+            }
+            const houseCell = raw.slice(columns.houseStart, columns.houseEnd).trimEnd();
+            const house = houseCell.match(/^(1st|2nd|3rd|[4-9]th|1[0-2]th)(?:\s+(\(Good\)))?$/i);
+            if (!house) {
+                fail(`行运记录的 House 列须为第1至12宫：${planet}（${houseCell.trim() || '空'}）`);
+                continue;
+            }
+            result[displayName] = {house: house[1].slice(0, -2), good: Boolean(house[2])};
         }
 
         return result;
@@ -639,8 +551,7 @@ extractBodyLongitudeBlocks: function(text, filters, box = '分盘') {
                 charts.push({type, lines, source, box});
             }
             if (source === 'full') {
-                supplements.push(...blocks.filter(block => block.header === '=== 补充数据 ===')
-                    .map(block => block.lines.join('\n')));
+                supplements.push(...blocks.filter(block => block.header === '=== 补充数据 ==='));
             }
         }
 
@@ -666,18 +577,18 @@ extractBodyLongitudeBlocks: function(text, filters, box = '分盘') {
         return {charts, supplements};
     },
 
-    buildOutput: function({full, divisional, dasha, transit}, filters, keepFullBirth, only = null) {
+    buildOutput: function({full, divisional, dasha, transit}, filters, keepFullBirth, only = null, gender = 'unspecified') {
         const include = type => !only || only === type;
         if (!(only ? {full, divisional, dasha, transit}[only] : full || divisional || dasha || transit)) {
             throw new Error(only ? '当前输入框为空，请粘贴源文本' : '请至少粘贴一个输入框的内容');
         }
         const outputSections = [];
-        let warning = '';
+        const warnings = [];
 
         if (include('full') || include('divisional')) {
             // 单段查看也检查两框之间的重复，只输出用户当前选择的一段。
             const {charts, supplements} = this.parseChartInputs(full, divisional, filters);
-            const birthInfo = include('full') && full ? this.extractBirthInfo(full, keepFullBirth) : '';
+            const birthInfo = include('full') ? this.extractBirthInfo(full, keepFullBirth, gender) : '';
             if (birthInfo) outputSections.push('【出生基础信息】', birthInfo);
             else if (!only) outputSections.push('【出生基础信息】',
                 '⚠️ 未检测到出生信息。请粘贴“完整全盘计算文本”（框1）以补充。');
@@ -688,7 +599,8 @@ extractBodyLongitudeBlocks: function(text, filters, box = '分盘') {
                 }
             }
             if (include('full') && supplements.length) {
-                outputSections.push('=== 补充数据 ===', supplements.join('\n\n'));
+                outputSections.push('=== 补充数据 ===', supplements.map(block => block.text).join('\n\n'));
+                warnings.push(...supplements.map(block => block.warning).filter(Boolean));
             }
         }
 
@@ -710,7 +622,7 @@ extractBodyLongitudeBlocks: function(text, filters, box = '分盘') {
                 } else if (detailed) {
                     throw new Error('框3未识别到有效的 Vimsottari 大运，请检查独立大运文本');
                 } else {
-                    warning = '框1的内置大运目前无法解析，请在框3粘贴详细大运';
+                    warnings.push('框1的内置大运目前无法解析，请在框3粘贴详细大运');
                 }
             }
         }
@@ -727,7 +639,7 @@ extractBodyLongitudeBlocks: function(text, filters, box = '分盘') {
             }
         }
 
-        return {text: outputSections.join('\n\n'), warning};
+        return {text: outputSections.join('\n\n'), warning: warnings.join('；')};
     },
 
     mergeAll: function(full, divisional, dasha, transit, filters, keepFullBirth) {
