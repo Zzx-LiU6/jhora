@@ -35,10 +35,10 @@
             </div>
             <div class="paste-box">
                 <div class="label">📐 单分盘经度星体文本</div>
-                <div class="step-hint">右键→choose the divisional chart for longitudes→复制<br />粘贴一个分盘（D1、D9、D10…），自动识别，多次粘贴自动累加</div>
+                <div class="step-hint">右键→choose the divisional chart for longitudes→复制<br />可追加不同类型的分盘（D1、D9、D10…），替换时先删除旧分盘</div>
                 <textarea id="pasteDivisional" placeholder="粘贴单分盘文本…"></textarea>
                 <div class="paste-actions">
-                    <button class="btn btn-primary btn-sm" onclick="cleanSingle('divisional')">清洗本段（累加）</button>
+                    <button class="btn btn-primary btn-sm" onclick="cleanSingle('divisional')">清洗本段</button>
                     <button class="btn btn-danger btn-sm" onclick="clearPaste('divisional')">清空</button>
                 </div>
             </div>
@@ -89,7 +89,7 @@
         </div>
 
         <div class="footer">
-            <strong>📄 重要说明：</strong> 框1仅提供出生信息和D1星体列表，框2支持多次粘贴不同分盘自动累加；同类型分盘新粘贴会覆盖旧数据。本工具不解析网格图形。
+            <strong>📄 重要说明：</strong> 单段清洗结果显示在输出区，输入框保留原始文本。重复分盘会阻止清洗。本工具不解析网格图形。
         </div>
     </div>
 

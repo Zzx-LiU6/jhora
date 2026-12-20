@@ -394,8 +394,15 @@
             const mix = A + full.split('\n').slice(102, 113).join('\n');
             const filters = {...getFilterState(), charaKaraka: false};
             const fromFull = /Chara karaka/.test(parser.mergeAll(mix, '', '', '', filters, false));
-            const fromDiv = /Chara karaka/.test(parser.mergeAll('', mix, '', '', filters, false));
-            return check(!fromFull && !fromDiv, {fromFull, fromDiv});
+            let fromDiv = false, rejection = '';
+            try {
+                fromDiv = /Chara karaka/.test(parser.mergeAll('', mix, '', '', filters, false));
+            } catch (error) {
+                // 原用例已允许框2明确拒绝职责外的表格，不能把其他异常当作通过。
+                if (!/^框2.*Chara karaka/.test(error.message)) throw error;
+                rejection = error.message;
+            }
+            return check(!fromFull && !fromDiv, {fromFull, fromDiv, rejection});
         });
     test('BIRTH-ZONE', 'P1-07', 'GPT-4o 全盘把原 Time Zone 行挪到 Place 后、删除城市续行',
         '解析出生信息', '时区作为独立字段保留，不进入 Place', () => {
@@ -570,6 +577,100 @@
             handler('openHistoryModal()'); click('#historyList .history-item');
             handler('exportTxt()');
             return text.trim(); // run.py obtains the browser download and checks bytes.
+        });
+    test('R1-REPEAT', 'C03 P0-01', '四个 GPT-4o 原始输入',
+        '记录直接合并成品；连续两轮单段清洗和合并，再检查四框',
+        '每轮成品完全一致，四个原始输入逐字保留', () => {
+            const data = {full: A, div: d9, dasha: md, transit: f('transit')};
+            const ids = ['pasteFull','pasteDivisional','pasteDasha','pasteTransit'];
+            const direct = put(data);
+            const repeats = [];
+            for (let i = 0; i < 2; i++) {
+                ['full','divisional','dasha','transit'].forEach(clean);
+                repeats.push(!!direct && direct === generate());
+            }
+            const rawIntact = ids.every((id, i) => el(id).value === Object.values(data)[i]);
+            return check(rawIntact && repeats.every(Boolean), {rawIntact, repeats});
+        });
+    test('R1-EDIT-CLEAR', 'C03 P0-01 P0-02', 'GPT-4o D9/D10；替换和清空',
+        '预览 D9，替换为 D10，合并；再清空框2合并',
+        '只有 D10；清空后输出为空，历史不增加', () => {
+            inputs({div: d9}); clean('divisional');
+            inputs({div: d10});
+            const afterEdit = tags(generate());
+            const beforeClear = history().length;
+            handler("clearPaste('divisional')");
+            const afterClear = generate();
+            return check(String(afterEdit) === 'D10' && !afterClear &&
+                history().length === beforeClear && /输入|粘贴|空/.test(notice()),
+                {afterEdit, afterClear: afterClear.length, historyDelta: history().length - beforeClear, notice: notice()});
+        });
+    test('R1-STALE-RECOVERY', 'C01 C03 C04 P0-02 P1-09', '两套真实 D9 与 GPT-4o D10',
+        '先生成 D9，再追加另一份 D9 和 D10；单段检测及合并失败后删除第二份 D9，再合并',
+        '两种清洗均指出 D9 共2份，清除旧成品且不写历史；纠正后保留 D9 和 D10', () => {
+            const first = put({div: d9});
+            const before = history().length;
+            inputs({div: d9 + f('d9', 'gpt-5') + d10});
+            const countNotice = () => /D9/.test(notice()) && /2\s*份/.test(notice());
+            clean('divisional');
+            const previewRejected = !el('outputText').value && countNotice() && history().length === before;
+            const failed = generate(), feedback = notice();
+            const failureDidNotSave = history().length === before;
+            const repaired = put({div: d9 + d10}), actual = tags(repaired);
+            return check(!!first && previewRejected && !failed && failureDidNotSave &&
+                /D9.*2\s*份/.test(feedback) && actual.includes('D9') && actual.includes('D10'),
+                {previewRejected, failureDidNotSave, feedback, actual});
+        });
+    test('R1-ASCII-D9', 'C01 C05 P0-02', 'GPT-4o 全盘及独立 D9',
+        '框1放全盘，框2放 D9，合并', 'D1、D9 各一份，ASCII 图不计入重复', () => {
+            const actual = tags(put({full, div: d9}));
+            return check(String(actual) === 'D1,D9', {actual, notice: notice()});
+        });
+    test('R1-EMPTY-REQUIRED', 'C03 P1-02', 'GPT-4o D1 去掉 Lagna 行',
+        '框1合并缺 Lagna 的 D1', '明确指出 Lagna，阻止输出及成功历史', () =>
+            reject({full: A.replace(/^Lagna.*\n/m, '')}, /Lagna/));
+    test('R1-MALFORMED-REQUIRED', 'C03 P1-02', 'GPT-4o D1 将 Rahu 行替换为 Rahu Tithi Sphuta',
+        '框1合并；Rahu Tithi Sphuta 行仍存在', '特殊点不能代替 Rahu', () =>
+            reject({full: A.replace(/^Rahu\s+-.*\n/m, '')}, /缺少.*Rahu/));
+    test('R1-NON-CHART', 'C05 P1-02', '仅出生日期，无分盘表头',
+        '框1合并', '日期不作为 D1，明确指出框1', () =>
+            reject({full: 'Date: May 13, 2024'}, /框1.*经度表/));
+    test('R1-UNSUPPORTED', 'C08 P1-02', 'GPT-4o D9 改为 D-0 编号，保留其余记录；与 D10 合并',
+        '框2导入不支持的编号及有效分盘', '明确指出 D0 暂不支持并拒绝本次清洗', () =>
+            reject({div: d9.replace('(in D-9)', '(in D-0)') + d10}, /暂不支持.*D0/));
+    test('R1-WRONG-FULL', 'C05 P1-02', 'GPT-4o 独立 D9', '将 D9 误放框1',
+        '明确说明框1接受 D1 或全盘', () => reject({full: d9}, /框1.*D1/));
+    test('R1-EMPTY', 'C04 P1-09', '四框均为空',
+        '合并', '提示没有源文本，清空输出且不写历史', () => reject({}, /输入|粘贴|空/));
+    test('R1-BLANK-ALL', 'C04 P1-09', '四框都只有空白',
+        '合并', '提示没有源文本，清空输出且不写历史', () =>
+            reject({full: ' ', div: '\n', dasha: '\t', transit: '\r\n '}, /输入|粘贴|空/));
+    test('R1-BAD-TRANSIT', 'C05 P1-09', 'GPT-4o D1 与误放框4的独立 MD',
+        '合并有效 D1 和无效框4', '指出框4，整次失败且历史不增加', () =>
+            reject({full: A, transit: md}, /框4.*行运|框4.*Transit/));
+    test('R1-BAD-TRANSIT-MIXED', 'C05 P1-09', 'GPT-4o Transit 后附一行普通文本',
+        '合并包含有效行运和不相关文本的框4', '指出框4，拒绝无效部分混入成功成品', () =>
+            reject({transit: f('transit') + '\nInvalid transit text'}, /框4.*行运/));
+    test('R1-BAD-DASHA-MIXED', 'C02 P1-09', 'GPT-4o D1 与独立 MD 后追加非大运文本',
+        '合并有效 D1 和包含混杂文本的框3', '指出框3，整次失败且历史不增加', () =>
+            reject({full: A, dasha: md + '\nInvalid dasha text'}, /框3.*大运/));
+    test('R1-FALLBACK-DETAIL', 'C02 P1-09', 'GPT-4o D1 后接可解析的独立 MD，模拟框1可解析大运',
+        '分别留空框3、填入空白框3、提供另一套有效框3',
+        '空和空白均使用框1，详细框3有效时整体优先，无混合', () => {
+            const withEmbedded = A + md;
+            const empty = put({full: withEmbedded});
+            const blank = put({full: withEmbedded, dasha: ' \n '});
+            const explicit = put({full: withEmbedded, dasha: f('dasha-md', 'gpt-5')});
+            const fallback = empty.includes('Sat MD: 2016-01-24') && blank === empty;
+            const priority = explicit.includes('Sun MD: 2023-07-11') && !explicit.includes('Sat MD: 2016-01-24');
+            return check(fallback && priority, {fallback, priority});
+        });
+    test('R1-FALLBACK-COMPACT', 'C02 P1-09', 'GPT-4o 真实全盘紧凑大运，框3空白',
+        '合并并检查框1大运限制提示', '保留有效 D1，明确提示源格式未解析；未生成虚假的大运区块', () => {
+            const out = put({full, dasha: ' \n '});
+            const actual = tags(out), falseDasha = /=== Vimsottari/.test(out), feedback = notice();
+            return check(String(actual) === 'D1' && !falseDasha && /框1.*无法解析/.test(feedback),
+                {actual, falseDasha, feedback});
         });
     window.regressionCases = cases;
 }

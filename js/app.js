@@ -232,162 +232,47 @@ function applyPreset(mode) {
 }
 
 // ================================================================
-// ===== 清洗单段 =====
+// ===== 清洗与输出 =====
 // ================================================================
 function cleanSingle(type) {
-    const el = getPasteEl(type);
-    if (!el) return;
-    const raw = el.value.trim();
-    if (!raw) { showToast('⚠️ 粘贴框为空'); return; }
-    const filters = getFilterState();
-    const parser = window.JhoraParser;
-
-    try {
-        if (type === 'full') {
-            const keepFullBirth = document.getElementById('fKeepFullBirth').checked;
-            const otherSphutaChecked = document.getElementById('fOtherSphuta').checked;
-            const birth = parser.extractBirthInfo(raw, keepFullBirth);
-            const blocks = parser.extractBodyLongitudeBlocks(raw, filters);
-            let parts = [];
-            if (birth) parts.push('【出生基础信息】\n' + birth);
-            for (const block of blocks) {
-                if (block.header === '=== 补充数据 ===') {
-                    parts.push('=== 补充数据 ===');
-                    parts.push(block.lines.join('\n'));
-                } else {
-                    const dType = parser.detectDivisionalType(block.header);
-                    const filtered = parser.filterBodyList(block.lines, filters);
-                    if (filtered.length > 0) {
-                        parts.push(`=== ${dType} 分盘 ===`);
-                        parts.push(filtered.join('\n'));
-                    }
-                }
-            }
-            let result = parts.join('\n\n') || '（未检测到有效数据）';
-
-            // 条件过滤：只有未勾选 fOtherSphuta 时才移除 Rahu Tithi Sphuta
-            if (!otherSphutaChecked) {
-                result = result.split('\n').filter(line => !line.includes('Rahu Tithi Sphuta')).join('\n');
-            }
-
-            el.value = result;
-            showToast('✅ 清洗本段完成');
-            return;
-        }
-
-        if (type === 'divisional') {
-            const originalAllText = el.value;
-            const newBlocks = parser.extractBodyLongitudeBlocks(raw, filters);
-            let newBlockMap = {};
-            for (const block of newBlocks) {
-                if (block.header === '=== 补充数据 ===') continue;
-                const dType = parser.detectDivisionalType(block.header);
-                const filtered = parser.filterBodyList(block.lines, filters);
-                if (filtered.length > 0) {
-                    newBlockMap[dType] = filtered;
-                }
-            }
-            const oldBlocks = parser.extractBodyLongitudeBlocks(originalAllText, filters);
-            let oldBlockMap = {};
-            for (const block of oldBlocks) {
-                if (block.header === '=== 补充数据 ===') continue;
-                const dType = parser.detectDivisionalType(block.header);
-                const filtered = parser.filterBodyList(block.lines, filters);
-                if (filtered.length > 0) {
-                    oldBlockMap[dType] = filtered;
-                }
-            }
-            const mergedMap = Object.assign({}, oldBlockMap, newBlockMap);
-            const typeOrder = { 'D1': 0, 'D2': 1, 'D3': 2, 'D4': 3, 'D5': 4, 'D6': 5, 'D7': 6, 'D8': 7, 'D9': 8,
-                'D10': 9, 'D11': 10, 'D12': 11, 'D16': 12, 'D20': 13, 'D24': 14, 'D27': 15, 'D30': 16, 'D40': 17,
-                'D45': 18, 'D60': 19, 'D81': 20, 'D108': 21, 'D144': 22
-            };
-            const sortedTypes = Object.keys(mergedMap).sort((a, b) => (typeOrder[a] ?? 99) - (typeOrder[b] ?? 99));
-            const outputChunks = [];
-            for (const t of sortedTypes) {
-                outputChunks.push(`=== ${t} 分盘 ===`);
-                outputChunks.push(mergedMap[t].join('\n'));
-            }
-            let finalText = outputChunks.join('\n\n');
-            // ===== 过滤 Rahu Tithi Sphuta =====
-            const otherSphutaChecked = document.getElementById('fOtherSphuta').checked;
-            if (!otherSphutaChecked) {
-                finalText = finalText.split('\n').filter(line => !line.includes('Rahu Tithi Sphuta')).join('\n');
-            }
-            el.value = finalText;
-            showToast(`✅ 已追加分盘，当前共${sortedTypes.length}个分盘`);
-            return;
-        }
-
-        if (type === 'dasha') {
-            const tree = parser.parseDashaBlocks(raw);
-            const merged = parser.mergeDashaTrees([tree]);
-            const dashaStr = parser.serializeDashaTree(merged, filters);
-            const result = '=== Vimsottari 大运 ===\n' + (dashaStr || '（未检测到大运数据）');
-            el.value = result;
-            showToast('✅ 清洗本段完成');
-            return;
-        }
-
-        if (type === 'transit') {
-            const transitData = parser.parseTransitData(raw);
-            if (Object.keys(transitData).length === 0) {
-                showToast('⚠️ 未识别到 Transit 数据，请检查格式');
-                return;
-            }
-            let lines = ['=== 当前过运 (Gochara) ==='];
-            for (const [planet, data] of Object.entries(transitData)) {
-                const goodTag = data.good ? ' (吉)' : '';
-                lines.push(`${planet}: 第${data.house}宫${goodTag}`);
-            }
-            el.value = lines.join('\n');
-            showToast(`✅ 已解析 ${Object.keys(transitData).length} 颗行星的过运数据`);
-            return;
-        }
-
-    } catch (e) {
-        showToast('⚠️ 清洗出错: ' + e.message);
-        console.error(e);
-    }
+    generateOutput(type);
 }
 
-// ================================================================
-// ===== 合并生成 =====
-// ================================================================
 function mergeAndGenerate() {
-    const full = document.getElementById('pasteFull').value;
-    const div = document.getElementById('pasteDivisional').value;
-    const dasha = document.getElementById('pasteDasha').value;
-    const transit = document.getElementById('pasteTransit').value;
+    generateOutput();
+}
 
-    if (!full && !div && !dasha && !transit) {
-        showToast('⚠️ 请至少粘贴一个输入框的内容');
-        return;
+function generateOutput(only = null) {
+    const output = document.getElementById('outputText');
+    // 旧成品可从历史恢复，不能作为本次失败操作的成品。
+    output.value = '';
+
+    const inputs = {};
+    for (const type of ['full', 'divisional', 'dasha', 'transit']) {
+        inputs[type] = getPasteEl(type).value.trim();
     }
-
-    const genderEl = document.querySelector('input[name="gender"]:checked');
-    const gender = genderEl ? genderEl.value : 'female';
-    const genderLabel = gender === 'male' ? 'Male' : 'Female';
-
     const filters = getFilterState();
-    const parser = window.JhoraParser;
-
     const keepFullBirth = document.getElementById('fKeepFullBirth').checked;
-    const otherSphutaChecked = document.getElementById('fOtherSphuta').checked;
-
     try {
-        let result = parser.mergeAll(full, div, dasha, transit, filters, keepFullBirth);
-        result = result.replace(/(Natal Chart\n)/, `$1Gender: ${genderLabel}\n`);
-
-        // 条件过滤：只有未勾选 fOtherSphuta 时才移除 Rahu Tithi Sphuta
-        if (!otherSphutaChecked) {
+        const {text, warning} = window.JhoraParser.buildOutput(inputs, filters, keepFullBirth, only);
+        let result = text;
+        if (!only && /Natal Chart\n/.test(result)) {
+            const gender = document.querySelector('input[name="gender"]:checked')?.value;
+            const label = gender === 'male' ? 'Male' : 'Female';
+            result = result.replace(/(Natal Chart\n)/, `$1Gender: ${label}\n`);
+        }
+        if (!filters.otherSphuta) {
             result = result.split('\n').filter(line => !line.includes('Rahu Tithi Sphuta')).join('\n');
         }
 
-        document.getElementById('outputText').value = result;
-        saveHistory(result);
-        updateHistoryBadge();
-        showToast('✅ 合并生成完成（已自动保存历史）');
+        output.value = result;
+        if (!only) {
+            saveHistory(result);
+            updateHistoryBadge();
+        }
+        if (warning) showToast('⚠️ ' + warning + '。其余结果已显示在输出区');
+        else if (only) showToast('✅ 单段清洗结果已显示在输出区');
+        else showToast('✅ 合并生成完成（已自动保存历史）');
     } catch (e) {
         showToast('⚠️ 生成出错: ' + e.message);
         console.error(e);
