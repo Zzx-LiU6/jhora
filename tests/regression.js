@@ -155,7 +155,9 @@
             const board = lines.slice(193, 218).join('\n');
             const altered = full.replace(/^(Vimsopaka Dasa Varga.*)$/m, board + '\n$1');
             const out = put({full: altered});
-            const kept = /Vimsopaka Dasa Varga/.test(out), ascii = /^\+---/m.test(out);
+            // C07 的表头改用显式列分隔，仍逐列断言 Vimsopaka 并排除 ASCII。
+            const kept = /^Vimsopaka \| Dasa Varga \(10\) \| Shodasa Varga \(16\) \| Sapta Varga \(7\) \| Shad Varga \(6\)$/m.test(out);
+            const ascii = /^\+---|^\|/m.test(out);
             return check(kept && !ascii, {kept, ascii});
         });
     test('SUP-ASCII-ACTIVE', 'C07 P1-01', 'GPT-4o 全盘在已开启的 Ashtakavarga 表头后插入同文件第一张 ASCII 盘',
@@ -163,7 +165,9 @@
             const board = full.split('\n').slice(193, 218).join('\n');
             const altered = full.replace(/^(Ashtakavarga of Rasi Chart:)$/m, '$1\n' + board);
             const out = put({full: altered});
-            const kept = /Vimsopaka Dasa Varga/.test(out), ascii = /^\+---/m.test(out);
+            // C07 的表头改用显式列分隔，仍逐列断言 Vimsopaka 并排除 ASCII。
+            const kept = /^Vimsopaka \| Dasa Varga \(10\) \| Shodasa Varga \(16\) \| Sapta Varga \(7\) \| Shad Varga \(6\)$/m.test(out);
+            const ascii = /^\+---|^\|/m.test(out);
             return check(kept && !ascii, {kept, ascii});
         });
     test('SUP-ENTRY', 'P1-05 C03', 'GPT-4o 全盘前 193 行放框1',
@@ -671,6 +675,208 @@
             const actual = tags(out), falseDasha = /=== Vimsottari/.test(out), feedback = notice();
             return check(String(actual) === 'D1' && !falseDasha && /框1.*无法解析/.test(feedback),
                 {actual, falseDasha, feedback});
+        });
+    for (const chart of ['gpt-4o', 'gpt-5']) {
+        test('R2-TABLES-' + chart, 'C07 P1-01', chart + '/full-chart.txt',
+            '专业模式合并，核对五张表的表头、行数以及列数',
+            'Chara 8×3、Ashtakavarga 8×13、Shadbala 7×6、Vaiseshikamsas 9×3、Vimsopaka 9×5', () => {
+                filter({}, 'presetPro');
+                const out = put({full: f('full-chart', chart)});
+                const blocks = out.split('=== 补充数据 ===\n\n')[1]?.split('\n\n') || [];
+                const shapes = blocks.map(block => {
+                    let rows = block.split('\n').map(line => line.split('|').map(cell => cell.trim()));
+                    if (rows[0][0].startsWith('Ashtakavarga')) rows.shift();
+                    return [rows[0], rows.length - 1, rows.every(row => row.length === rows[0].length)];
+                });
+                const dimensions = [[8,3], [8,13], [7,6], [9,3], [9,5]];
+                const numbers = shapes.length === 5 && shapes.every(([header, count, uniform], index) =>
+                    uniform && count === dimensions[index][0] && header.length === dimensions[index][1]);
+                const rows = out.split('\n');
+                const values = rows.includes('Chara karaka | Planet | Meaning of portfolio') &&
+                    rows.includes('Planet | Shadbala | In rupas | % Strength | IshtaPhala | KashtaPhala') &&
+                    rows.some(line => /^Sun \|\s*\|\s*$/.test(line)) &&
+                    rows.some(line => line.startsWith(chart === 'gpt-4o' ? 'Mercury |  | 2-Bhedaka' : 'Mercury | 3-Uttama | 3-Kusuma'));
+                return check(numbers && values, {shapes, values});
+            });
+        test('R2-PLACE-' + chart, 'P1-07', chart + '/full-chart.txt',
+            '原样解析真实地点、多行城市和时区；随后删去 Altitude 字段',
+            '原地点和续行保留，时区独立，省略可选字段不改变输出', () => {
+                const source = f('full-chart', chart);
+                const birth = parser.extractBirthInfo(source, false);
+                const without = parser.extractBirthInfo(source.replace(/^Altitude:.*\n/m, ''), false);
+                const coords = /^Place:\s+122 W.*37 N/m.test(birth);
+                const city = /^ +San Francisco, California, USA$/m.test(birth);
+                const zone = /^Time Zone:\s+7:00:00 \(West of GMT\)$/m.test(birth);
+                return check(coords && city && zone && without === birth, {coords, city, zone, unchanged: without === birth});
+            });
+    }
+    test('R2-SUP-BOUNDARIES', 'C07 P1-01', 'GPT-4o 全盘派生，在两条 Chara 行之间插空白，在表尾插未知区块和其他大运',
+        '专业模式合并，核查表前后有效内容',
+        '空白后仍保留 Chara 后续行，未知区块和其他大运不混入，Ashtakavarga 与 Vimsopaka 仍保留', () => {
+            filter({}, 'presetPro');
+            const edited = full.replace(/^(AmK\s+Saturn)/m, '\n$1')
+                .replace(/^Ashtakavarga of Rasi Chart:/m, 'Unknown supplement:\nExperimental marker 123\n' +
+                    'Yogini Dasa:\nUnexpected Dasa row 2024\n\nAshtakavarga of Rasi Chart:');
+            const out = put({full: edited});
+            const kept = ['AmK | Saturn | Minister (advisor)', 'DK | Jupiter | Spouse (partner)',
+                'Ashtakavarga of Rasi Chart:', 'Vimsopaka | Dasa Varga'].every(value => out.includes(value));
+            const leaked = /Unknown supplement|Experimental marker|Yogini Dasa|Unexpected Dasa row|^\+---|^\|/m.test(out);
+            return check(kept && !leaked, {kept, leaked});
+        });
+    test('R2-SUP-ASCII-ROWS', 'C07 P1-01', 'GPT-4o 全盘，在 Ashtakavarga 的 As 行与 Su 行之间插入同文件 ASCII 星盘',
+        '专业模式合并，核对相邻数据行',
+        'As、Su 与后续各表保留，ASCII 不出现在成品中', () => {
+            const board = full.split('\n').slice(193, 218).join('\n');
+            const edited = full.replace(/^(Su\s+4\*\s+4\s+2.*)$/m, board + '\n$1');
+            const out = put({full: edited});
+            const as = /^As \| 5 \| 6 \| 4\*/m.test(out), su = /^Su \| 4\* \| 4 \| 2/m.test(out);
+            const ascii = /^\+---|^\|/m.test(out);
+            return check(as && su && !ascii && /Vimsopaka \| Dasa Varga/.test(out), {as, su, ascii});
+        });
+    test('R2-SUP-TRAILING', 'C07', 'GPT-4o Vaiseshikamsas 的 Moon 最后一列置空，保留列空格',
+        '专业模式合并，读取 Moon 的全部字段',
+        'Moon 保留第一项数值，尾列为空且仍为三列', () => {
+            filter({}, 'presetPro');
+            const edited = full.replace(/^(Moon +2-Paarijaata +)3-Kusuma( +)$/m, '$1        $2');
+            const row = put({full: edited}).split('Vaiseshikamsas')[1]?.split('Vimsopaka')[0]
+                .match(/^Moon.*$/m)?.[0].split('|').map(cell => cell.trim());
+            return check(JSON.stringify(row) === JSON.stringify(['Moon', '2-Paarijaata', '']), {row});
+        });
+    test('SUP-AMBIGUOUS', 'C07', 'GPT-4o Vaiseshikamsas 一行折叠列分隔，使 2-Bhedaka 的原列无法确认',
+        '专业模式合并，读取失败表格、相邻表格和提示',
+        '保留该表原始排版并提醒列边界不可靠，其他表格继续输出', () => {
+            filter({}, 'presetPro');
+            const edited = full.replace(/^Mercury +2-Bhedaka +$/m, 'Mercury 2-Bhedaka');
+            const out = put({full: edited});
+            const raw = /^Vaiseshikamsas Dasa Varga \(10\) Shodasa Varga \(16\)$/m.test(out) &&
+                /^Mercury 2-Bhedaka$/m.test(out);
+            const adjacent = /Vimsopaka \| Dasa Varga/.test(out);
+            return check(raw && adjacent && /Vaiseshikamsas.*列边界.*保留原格式/.test(notice()),
+                {raw, adjacent, notice: notice()});
+        });
+    for (const name of ['d7', 'd10', 'd60']) {
+        test('R2-ZERO-' + name, 'C03 C06 P1-06', 'GPT-4o/' + name + '.txt',
+            '同时仅开启 AL、UL、A2、A10、A11，读取零度和必需点',
+            '五个同经度点均各自保留，九星与 Lagna 保留，关闭的 A3 不因前缀或零度保留', () => {
+                filter({fAL: true, fUL: true, fA2: true, fA10: true, fA11: true});
+                const out = section(put({div: f(name)}), name.toUpperCase());
+                const points = [...out.matchAll(/^(AL|UL|A2|A10|A11)(?:\s*\(R\))?\s+0 Ar 00' 00\.00"/gm)]
+                    .map(match => match[1]);
+                const absent = missingBodies(out), other = /^A3\b/m.test(out);
+                return check(new Set(points).size === 5 && points.length === 5 && !absent.length && !other, {points, absent, other});
+            });
+    }
+    test('R2-SHORT-NAME', 'P1-06', 'GPT-4o D60 按次单独选择 A2、A10、A11',
+        '三次各只开启一个选项并生成', '开启的名称及 (R) 后缀保留，另两项均关闭', () => {
+            const names = ['A2','A10','A11'];
+            const result = names.map(name => {
+                filter(Object.fromEntries(names.map(n => ['f' + n, n === name])));
+                const out = section(put({div: f('d60')}), 'D60');
+                return [...out.matchAll(/^(A2|A10|A11)\s+\(R\)/gm)].map(m => m[1]).join(',');
+            });
+            return check(String(result) === String(names), {result});
+        });
+    test('R2-CATEGORY-ISOLATION', 'P1-06', 'GPT-4o D60 的 Varnada、V2、Maandi、Gulika、Dhooma',
+        '交替开启现有分类，核对带逆行标记的实际行',
+        'Varnada Lagna 与 V2 分开筛选，Maandi、Gulika、其他 Upagraha 各遵循独立选项', () => {
+            const names = ['Varnada Lagna', 'V2', 'Maandi', 'Gulika', 'Dhooma'];
+            const options = ['fVarnada', 'fVarnadas', 'fMaandi', 'fGulika', 'fOtherUpagraha'];
+            const results = options.map(option => {
+                filter(Object.fromEntries(options.map(id => [id, id === option])));
+                const out = section(put({div: f('d60')}), 'D60');
+                return names.filter(name => new RegExp('^' + name + '\\s+(?:\\(R\\)\\s+)?\\d', 'm').test(out));
+            });
+            return check(results.every((result, i) => String(result) === names[i]), {results});
+        });
+    test('R2-SPHUTA-NAME', 'C03 P1-06', 'GPT-4o D60 移除 Yoga Sphuta(Sun-Moon)(R) 的括号前空格',
+        '分别只开 Yoga 类与只开其他 Sphuta，再核对解析器与成品',
+        '复合 Yoga、Avayoga 只随 Yoga 类保留，Rahu Tithi Sphuta 和 Mrityu Sphuta 只随其他类保留，Rahu 仍保留', () => {
+            const edited = f('d60').replace('Yoga Sphuta (Sun-Moon) (R)', 'Yoga Sphuta(Sun-Moon)(R)');
+            const obtain = yoga => {
+                filter({fSphutaYoga: yoga, fOtherSphuta: !yoga});
+                const out = section(put({div: edited}), 'D60');
+                const rows = parser.filterBodyList(parser.extractBodyLongitudeBlocks(edited)[0].lines, getFilterState());
+                return {
+                    yoga: out.includes('Yoga Sphuta(Sun-Moon)(R)'),
+                    avayoga: /^Avayoga Sphuta\b/m.test(out),
+                    rahuSphuta: /^Rahu Tithi Sphuta \(R\)/m.test(out),
+                    mrityu: /^Mrityu Sphuta \(R\)/m.test(out),
+                    rahu: /^Rahu(?:\s+-|\s+\d)/m.test(out),
+                    matching: out.trim() === rows.join('\n')
+                };
+            };
+            const on = obtain(true), off = obtain(false);
+            return check(on.yoga && on.avayoga && !on.rahuSphuta && !on.mrityu && on.rahu && on.matching &&
+                !off.yoga && !off.avayoga && off.rahuSphuta && off.mrityu && off.rahu && off.matching, {on, off});
+        });
+    test('R2-PLACE-STOP', 'P1-07', 'GPT-4o 独立 D1 加 Place；分别接经度表头和补充表头',
+        '解析两个出生信息片段',
+        'Place 不合并后续任何区块标题', () => {
+            const place = 'Place: 122 W';
+            const a = parser.extractBirthInfo(place + '\n' + A, false);
+            const b = parser.extractBirthInfo(place + '\n  Planet  Shadbala In rupas % Strength IshtaPhala KashtaPhala', false);
+            return check(a === place && b === place, {a, b});
+        });
+    test('R2-GENDER-ORIGINAL', 'C10 P1-07', 'GPT-5 全盘插入原始 Gender 行',
+        '默认未指定，分别单段清洗与合并；检查原始输入',
+        '两个输出均保留原始标签和值一次，原始输入不变', () => {
+            const source = f('full-chart', 'gpt-5').replace('Natal Chart\n', 'Natal Chart\nGender: Male\n');
+            inputs({full: source});
+            clean('full');
+            const preview = genders(el('outputText').value);
+            const merged = genders(generate());
+            return check(String(preview) === 'Gender: Male' && String(merged) === 'Gender: Male' &&
+                el('pasteFull').value === source, {preview, merged});
+        });
+    test('R2-GENDER-EXPLICIT', 'C10 P1-07', '两套真实独立 D1，均无出生信息',
+        '明确选女性，合并及单段清洗；清空原文后粘贴另一份并合并',
+        '三次都只补一条 Female，不伪造出生时间、地点或 Natal Chart，清空仅清原文', () => {
+            click('[name="gender"][value="female"]');
+            const first = put({full: A});
+            clean('full');
+            const preview = el('outputText').value;
+            handler("clearPaste('full')");
+            const second = put({full: B});
+            const texts = [first, preview, second];
+            const valid = texts.every(out => String(genders(out)) === 'Gender: Female' &&
+                !/^(?:Date:|Time:|Time Zone:|Place:|Natal Chart)/m.test(out));
+            return check(valid, {genders: texts.map(genders), raw: el('pasteFull').value === B});
+        });
+    test('R2-GENDER-DOUBLE-CONFLICT', 'C10 P1-07', 'GPT-4o 全盘派生，插入两条相互冲突的原始 Gender',
+        '默认不指定并合并',
+        '明确告知性别冲突，不生成成品或历史', () =>
+            reject({full: full.replace('Natal Chart\n', 'Natal Chart\nGender: Male\nGender: Female\n')}, /性别冲突/));
+    test('R2-TRANSIT-COLUMNS', 'P2-03', 'GPT-5 行运中保持列宽，替换 Sun 的 Tara 与 Vedha',
+        '在 Tara 写入 1st (Good)，其他列含序数及 Good，保留原 House',
+        'Sun 仍在 12 宫，无 House Good；Moon 正常保留吉标记', () => {
+            const source = f('transit', 'gpt-5');
+            const edited = source.replace(/^Sun.*$/m, line => line.slice(0, 11) +
+                '1st (Good)'.padEnd(27) + line.slice(38, 66) + '8th (Good)'.padEnd(17) + '2nd');
+            const out = put({transit: edited});
+            const sun = out.match(/^太阳: .*$/m)?.[0];
+            const moon = out.match(/^月亮: .*$/m)?.[0];
+            return check(sun === '太阳: 第12宫' && moon === '月亮: 第10宫 (吉)', {sun, moon});
+        });
+    test('R2-TRANSIT-ALL-HOUSES', 'P2-03', 'GPT-4o 固定列表头及 Sun 行，派生 1 至 12 宫',
+        '逐宫替换 House 字段，保留 (Good) 和列宽',
+        '每个有效宫位恰好解析成对应编号且保留 Good', () => {
+            const source = f('transit');
+            const ordinals = ['1st','2nd','3rd','4th','5th','6th','7th','8th','9th','10th','11th','12th'];
+            const actual = ordinals.map(house => {
+                const edited = source.replace(/^Sun.*$/m, line => line.slice(0, 54) +
+                    (house + ' (Good)').padEnd(11) + line.slice(65));
+                return parser.parseTransitData(edited)['太阳'];
+            });
+            return check(actual.every((item, i) => item?.house === String(i + 1) && item.good), {actual});
+        });
+    test('R2-TRANSIT-INVALID', 'P2-03 C04', 'GPT-4o 行运在原列填入非法宫位或空位',
+        '保留其他有效行星，分别合并 0th、13th 和空白 House',
+        '每次都明确提示 House，产出与成功历史为空', () => {
+            const results = ['0th', '13th', ''].map(house => reject({
+                transit: f('transit').replace(/^Sun.*$/m, line =>
+                    line.slice(0, 54) + house.padEnd(11) + line.slice(65))
+            }, /框4.*House/));
+            return check(results.every(r => r.status === 'PASS'), results.map(r => r.detail));
         });
     window.regressionCases = cases;
 }

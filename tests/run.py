@@ -96,8 +96,6 @@ def remaining_cases():
     cases = [
         ("UNSUPPORTED-LIST", "C08", "可识别但不支持的明确类型",
          "缺少已确认的支持列表，未知表头已由 UNKNOWN 测试。", "NOT COVERED"),
-        ("SUP-AMBIGUOUS", "C07", "无法可靠辨认的表格列边界",
-         "缺少可判定列边界歧义的代表样本和列布局约定。", "NOT COVERED"),
         ("CROSS-DATE", "R-01", "非 ISO 日期跨浏览器排序",
          "当前 JHora 样本为 ISO 日期，其他日期格式范围未确认。", "NOT COVERED"),
         ("PHYSICAL-MOBILE", "R-02 P2-05", "真实 iOS Safari / Android WebView 剪贴板、下载与延迟弹窗",

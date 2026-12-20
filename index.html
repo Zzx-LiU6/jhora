@@ -68,10 +68,13 @@
             <div style="display:flex;align-items:center;gap:8px;margin-left:4px;border-left:1px solid #26303e;padding-left:12px;">
                 <span style="color:#8b949e;font-size:12px;">👤</span>
                 <label style="color:#d0d4dc;font-size:12px;cursor:pointer;display:flex;align-items:center;gap:3px;">
+                    <input type="radio" name="gender" value="unspecified" checked /> 不指定
+                </label>
+                <label style="color:#d0d4dc;font-size:12px;cursor:pointer;display:flex;align-items:center;gap:3px;">
                     <input type="radio" name="gender" value="male" /> 男
                 </label>
                 <label style="color:#d0d4dc;font-size:12px;cursor:pointer;display:flex;align-items:center;gap:3px;">
-                    <input type="radio" name="gender" value="female" checked /> 女
+                    <input type="radio" name="gender" value="female" /> 女
                 </label>
             </div>
             <button class="btn btn-gold-outline" onclick="openFilterModal()">🎯 筛选设置</button>
