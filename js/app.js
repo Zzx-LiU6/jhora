@@ -10,6 +10,7 @@ function showToast(msg) {
 }
 
 function closeModal(id) {
+    if (id === 'filterModal') filterDraft = null;
     document.getElementById(id).classList.remove('open');
 }
 
@@ -37,6 +38,9 @@ function openTutorialModal() {
 }
 
 function openFilterModal() {
+    if (filterDraft) return;
+    filterDraft = {...committedFilters};
+    renderFilterDraft();
     document.getElementById('filterModal').classList.add('open');
 }
 
@@ -46,196 +50,104 @@ function openGlossaryModal() {
 
 document.querySelectorAll('.modal-overlay').forEach(el => {
     el.addEventListener('click', function(e) {
-        if (e.target === this) this.classList.remove('open');
+        if (e.target === this) closeModal(this.id);
     });
 });
 
 // ================================================================
 // ===== 筛选状态 =====
 // ================================================================
+const FILTER_CONTROLS = {
+    outer: 'fOuter', sree: 'fSree', varnada: 'fVarnada', bhrigu: 'fBhrigu',
+    otherLagna: 'fOtherLagna', al: 'fAL', ul: 'fUL', a2: 'fA2',
+    a3: 'fA3', a4: 'fA4', a5: 'fA5', a6: 'fA6',
+    a7: 'fA7', a8: 'fA8', a9: 'fA9', a10: 'fA10',
+    a11: 'fA11', varnadas: 'fVarnadas', kunda: 'fKunda', maandi: 'fMaandi',
+    gulika: 'fGulika', otherUpagraha: 'fOtherUpagraha', sphutaYoga: 'fSphutaYoga', otherSphuta: 'fOtherSphuta',
+    charaKaraka: 'fCharaKaraka', ashtakavarga: 'fAshtakavarga', vimsopaka: 'fVimsopaka', shadbala: 'fShadbala',
+    vaiseshikamsa: 'fVaiseshikamsa', md: 'fMD', ad: 'fAD', pratyantardasa: 'fPratyantardasa',
+};
+const MINIMAL_FILTERS = ['charaKaraka', 'ashtakavarga', 'vimsopaka', 'md'];
+const PRO_FILTERS = [...MINIMAL_FILTERS, 'outer', 'sree', 'varnada', 'bhrigu', 'al', 'ul',
+    'a2', 'a4', 'a7', 'a10', 'a11', 'maandi', 'gulika', 'shadbala', 'vaiseshikamsa', 'ad'];
+const FILTER_PRESETS = Object.fromEntries([
+    ['minimal', MINIMAL_FILTERS], ['pro', PRO_FILTERS]
+].map(([mode, enabled]) => [mode, Object.freeze(Object.fromEntries(
+    Object.keys(FILTER_CONTROLS).map(key => [key, enabled.includes(key)])))]));
+
+let committedFilters = {...FILTER_PRESETS.minimal};
+let filterDraft = null;
+
 function getFilterState() {
-    return {
-        // 基础星体
-        outer: document.getElementById('fOuter').checked,
-        // 辅助 Lagna
-        sree: document.getElementById('fSree').checked,
-        varnada: document.getElementById('fVarnada').checked,
-        bhrigu: document.getElementById('fBhrigu').checked,
-        otherLagna: document.getElementById('fOtherLagna').checked,
-        // Arudha
-        al: document.getElementById('fAL').checked,
-        ul: document.getElementById('fUL').checked,
-        a2: document.getElementById('fA2').checked,
-        a3: document.getElementById('fA3').checked,
-        a4: document.getElementById('fA4').checked,
-        a5: document.getElementById('fA5').checked,
-        a6: document.getElementById('fA6').checked,
-        a7: document.getElementById('fA7').checked,
-        a8: document.getElementById('fA8').checked,
-        a9: document.getElementById('fA9').checked,
-        a10: document.getElementById('fA10').checked,
-        a11: document.getElementById('fA11').checked,
-        // 高阶 Pada
-        varnadas: document.getElementById('fVarnadas').checked,
-        kunda: document.getElementById('fKunda').checked,
-        // 虚星
-        maandi: document.getElementById('fMaandi').checked,
-        gulika: document.getElementById('fGulika').checked,
-        otherUpagraha: document.getElementById('fOtherUpagraha').checked,
-        // Sphuta
-        //sphutaPrasna: document.getElementById('fSphutaPrasna').checked,
-        sphutaYoga: document.getElementById('fSphutaYoga').checked,
-        otherSphuta: document.getElementById('fOtherSphuta').checked,
-        // 力量与Jaimini
-        charaKaraka: document.getElementById('fCharaKaraka').checked,
-        ashtakavarga: document.getElementById('fAshtakavarga').checked,
-        vimsopaka: document.getElementById('fVimsopaka').checked,
-        shadbala: document.getElementById('fShadbala').checked,
-        vaiseshikamsa: document.getElementById('fVaiseshikamsa').checked,
-        // 大运
-        md: document.getElementById('fMD').checked,
-        ad: document.getElementById('fAD').checked,
-        pratyantardasa: document.getElementById('fPratyantardasa').checked,
-    };
+    return {...committedFilters};
 }
 
-function setGroup(val) {
-    const ids = Array.from(arguments).slice(1);
-    ids.forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.checked = val;
-    });
+function matchingPreset(settings) {
+    return Object.keys(FILTER_PRESETS).find(mode => Object.keys(FILTER_CONTROLS)
+        .every(key => settings[key] === FILTER_PRESETS[mode][key]));
 }
 
-function resetAllFilters(showToastMsg) {
-    const allCheckboxes = document.querySelectorAll('#filterModal input[type="checkbox"]:not(:disabled)');
-    allCheckboxes.forEach(cb => { cb.checked = false; });
+function updateFilterBadge() {
+    const labels = {minimal: '极简模式已启用', pro: '专业模式已启用'};
+    const label = labels[matchingPreset(committedFilters)] || '自定义筛选';
+    const count = Object.values(committedFilters).filter(Boolean).length;
+    document.getElementById('modeBadge').textContent = `${label} · ${count} 项`;
+}
 
-    // 基础星体
-    document.getElementById('fOuter').checked = false;
-    // 辅助 Lagna
-    document.getElementById('fSree').checked = false;
-    document.getElementById('fVarnada').checked = false;
-    document.getElementById('fBhrigu').checked = false;
-    document.getElementById('fOtherLagna').checked = false;
-    // Arudha
-    document.getElementById('fAL').checked = false;
-    document.getElementById('fUL').checked = false;
-    document.getElementById('fA2').checked = false;
-    document.getElementById('fA3').checked = false;
-    document.getElementById('fA4').checked = false;
-    document.getElementById('fA5').checked = false;
-    document.getElementById('fA6').checked = false;
-    document.getElementById('fA7').checked = false;
-    document.getElementById('fA8').checked = false;
-    document.getElementById('fA9').checked = false;
-    document.getElementById('fA10').checked = false;
-    document.getElementById('fA11').checked = false;
-    // 高阶 Pada
-    document.getElementById('fVarnadas').checked = false;
-    document.getElementById('fKunda').checked = false;
-    // 虚星
-    document.getElementById('fMaandi').checked = false;
-    document.getElementById('fGulika').checked = false;
-    document.getElementById('fOtherUpagraha').checked = false;
-    // Sphuta
-    //document.getElementById('fSphutaPrasna').checked = false;
-    document.getElementById('fSphutaYoga').checked = false;
-    document.getElementById('fOtherSphuta').checked = false;
-    // 力量与Jaimini（核心三个默认开启）
-    document.getElementById('fCharaKaraka').checked = true;
-    document.getElementById('fAshtakavarga').checked = true;
-    document.getElementById('fVimsopaka').checked = true;
-    document.getElementById('fShadbala').checked = false;
-    document.getElementById('fVaiseshikamsa').checked = false;
-    // 大运
-    document.getElementById('fMD').checked = true;
-    document.getElementById('fAD').checked = false;
-    document.getElementById('fPratyantardasa').checked = false;
+function updateDraftPreset() {
+    const mode = matchingPreset(filterDraft);
+    for (const [name, id] of [['minimal', 'presetMinimal'], ['pro', 'presetPro']]) {
+        const button = document.getElementById(id);
+        button.classList.toggle('active-preset', mode === name);
+        button.setAttribute('aria-pressed', String(mode === name));
+    }
+}
 
-    document.getElementById('presetMinimal').classList.remove('active-preset');
-    document.getElementById('presetPro').classList.remove('active-preset');
-    if (showToastMsg !== false) showToast('↺ 已重置');
+function renderFilterDraft() {
+    for (const [key, id] of Object.entries(FILTER_CONTROLS)) {
+        document.getElementById(id).checked = filterDraft[key];
+    }
+    updateDraftPreset();
+}
+
+function resetAllFilters() {
+    applyPreset('minimal');
 }
 
 function applyPreset(mode) {
-    resetAllFilters(false);
-    if (mode === 'minimal') {
-        // 极简模式：只保留核心数据，其他全部关闭
-        document.getElementById('fOuter').checked = false;
-        document.getElementById('fSree').checked = false;
-        document.getElementById('fVarnada').checked = false;
-        document.getElementById('fBhrigu').checked = false;
-        document.getElementById('fOtherLagna').checked = false;
-        document.getElementById('fAL').checked = false;
-        document.getElementById('fUL').checked = false;
-        document.getElementById('fA2').checked = false;
-        document.getElementById('fA3').checked = false;
-        document.getElementById('fA4').checked = false;
-        document.getElementById('fA5').checked = false;
-        document.getElementById('fA6').checked = false;
-        document.getElementById('fA7').checked = false;
-        document.getElementById('fA8').checked = false;
-        document.getElementById('fA9').checked = false;
-        document.getElementById('fA10').checked = false;
-        document.getElementById('fA11').checked = false;
-        document.getElementById('fVarnadas').checked = false;
-        document.getElementById('fKunda').checked = false;
-        document.getElementById('fMaandi').checked = false;
-        document.getElementById('fGulika').checked = false;
-        document.getElementById('fOtherUpagraha').checked = false;
-        //document.getElementById('fSphutaPrasna').checked = false;
-        document.getElementById('fSphutaYoga').checked = false;
-        document.getElementById('fShadbala').checked = false;
-        document.getElementById('fVaiseshikamsa').checked = false;
-        document.getElementById('fAD').checked = false;
-        document.getElementById('fPratyantardasa').checked = false;
-        document.getElementById('fOtherSphuta').checked = false;
-        document.getElementById('presetMinimal').classList.add('active-preset');
-        document.getElementById('presetPro').classList.remove('active-preset');
-        document.getElementById('modeBadge').textContent = '极简模式已启用';
-        showToast('✅ 极简模式');
-    } else if (mode === 'pro') {
-        // 专业模式：选择性开启常用进阶数据，而不是全部
-        document.getElementById('fOuter').checked = true;          // 外行星
-        document.getElementById('fSree').checked = true;          // Sree Lagna
-        document.getElementById('fVarnada').checked = true;       // Varnada Lagna
-        document.getElementById('fBhrigu').checked = true;        // Bhrigu Bindu
-        document.getElementById('fOtherLagna').checked = false;   // 其他辅助Lagna（冷门）
-        document.getElementById('fAL').checked = true;            // AL
-        document.getElementById('fUL').checked = true;            // UL
-        document.getElementById('fA2').checked = true;            // 财富
-        document.getElementById('fA3').checked = false;           // 次要Arudha
-        document.getElementById('fA4').checked = true;            // 家庭
-        document.getElementById('fA5').checked = false;           // 次要Arudha
-        document.getElementById('fA6').checked = false;           // 次要Arudha
-        document.getElementById('fA7').checked = true;            // 伴侣
-        document.getElementById('fA8').checked = false;           // 次要Arudha
-        document.getElementById('fA9').checked = false;           // 次要Arudha
-        document.getElementById('fA10').checked = true;           // 事业
-        document.getElementById('fA11').checked = true;           // 收益
-        document.getElementById('fVarnadas').checked = false;     // 高阶Pada（按需）
-        document.getElementById('fKunda').checked = false;        // 寿元专题（按需）
-        document.getElementById('fMaandi').checked = true;          // Maandi
-        document.getElementById('fGulika').checked = true;         // Gulika
-        document.getElementById('fOtherUpagraha').checked = false; // Other虚星（冷门）
-        //document.getElementById('fSphutaPrasna').checked = false;  // Prasna Marga
-        document.getElementById('fSphutaYoga').checked = false;    // Yoga/Avayoga
-        document.getElementById('fOtherSphuta').checked = false;   // 其他Sphuta（冷门）
-        document.getElementById('fShadbala').checked = true;       // Shadbala
-        document.getElementById('fVaiseshikamsa').checked = true;  // Vaiseshikamsa
-        document.getElementById('fAD').checked = true;             // AD次大运
-        document.getElementById('fPratyantardasa').checked = false; // 小小运（太细）
-        document.getElementById('presetPro').classList.add('active-preset');
-        document.getElementById('presetMinimal').classList.remove('active-preset');
-        document.getElementById('modeBadge').textContent = '专业模式已启用';
-        showToast('✅ 专业模式');
-    }
+    if (!filterDraft || !Object.hasOwn(FILTER_PRESETS, mode)) return;
+    filterDraft = {...FILTER_PRESETS[mode]};
+    renderFilterDraft();
 }
+
+function confirmFilters() {
+    if (!filterDraft) return;
+    committedFilters = {...filterDraft};
+    closeModal('filterModal');
+    updateFilterBadge();
+}
+
+document.getElementById('filterModal').addEventListener('change', event => {
+    if (!filterDraft) return;
+    const entry = Object.entries(FILTER_CONTROLS).find(([, id]) => id === event.target.id);
+    if (!entry) return;
+    filterDraft[entry[0]] = event.target.checked;
+    updateDraftPreset();
+});
+
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && filterDraft) closeModal('filterModal');
+});
 
 // ================================================================
 // ===== 清洗与输出 =====
 // ================================================================
+let activeHistorySnapshot = null;
+
+function getDisplayedResult() {
+    return activeHistorySnapshot ?? document.getElementById('outputText').value;
+}
+
 function cleanSingle(type) {
     generateOutput(type);
 }
@@ -246,8 +158,9 @@ function mergeAndGenerate() {
 
 function generateOutput(only = null) {
     const output = document.getElementById('outputText');
-    // 旧成品可从历史恢复，不能作为本次失败操作的成品。
-    output.value = '';
+    const snapshot = document.getElementById('snapshotNotice');
+    // 失败时仅可保留明确标识的历史快照。旧清洗成品不能充作本次结果。
+    if (activeHistorySnapshot === null) output.value = '';
 
     const inputs = {};
     for (const type of ['full', 'divisional', 'dasha', 'transit']) {
@@ -264,13 +177,16 @@ function generateOutput(only = null) {
             return;
         }
         output.value = result;
-        if (!only) {
-            saveHistory(result);
-            updateHistoryBadge();
+        activeHistorySnapshot = null;
+        snapshot.hidden = true;
+        const storageError = only ? '' : saveHistory(result);
+        if (storageError) {
+            showToast('⚠️ 清洗成功，历史保存失败：' + storageError + (warning ? '。' + warning : ''));
+        } else if (warning) {
+            showToast('⚠️ ' + warning + '。其余结果已显示在输出区');
+        } else {
+            showToast(only ? '✅ 单段清洗结果已显示在输出区' : '✅ 合并生成完成（已自动保存历史）');
         }
-        if (warning) showToast('⚠️ ' + warning + '。其余结果已显示在输出区');
-        else if (only) showToast('✅ 单段清洗结果已显示在输出区');
-        else showToast('✅ 合并生成完成（已自动保存历史）');
     } catch (e) {
         showToast('⚠️ 生成出错: ' + e.message);
         console.error(e);
@@ -281,9 +197,8 @@ function generateOutput(only = null) {
 // ===== 导出 TXT =====
 // ================================================================
 function exportTxt() {
-    const output = document.getElementById('outputText');
-    const content = output.value.trim();
-    if (!content) {
+    const content = getDisplayedResult();
+    if (!content.trim()) {
         showToast('⚠️ 输出区为空，请先生成文本');
         return;
     }
@@ -302,88 +217,141 @@ function exportTxt() {
 // ================================================================
 // ===== 历史记录 =====
 // ================================================================
-function getHistory() {
+const HISTORY_KEY = 'jhoraHistory';
+const HISTORY_LIMIT = 20;
+
+function readHistory() {
+    let raw;
     try {
-        const data = localStorage.getItem('jhoraHistory');
-        return data ? JSON.parse(data) : [];
-    } catch { return []; }
+        raw = localStorage.getItem(HISTORY_KEY);
+    } catch {
+        return {items: [], error: '无法读取浏览器本地历史'};
+    }
+    if (raw === null) return {items: []};
+
+    let stored;
+    try {
+        stored = JSON.parse(raw);
+    } catch {
+        return {items: [], error: '历史数据无法解析，原始存储已保留'};
+    }
+    if (!Array.isArray(stored)) {
+        return {items: [], error: '历史数据格式不受支持，原始存储已保留'};
+    }
+
+    const items = [];
+    const seen = new Set();
+    for (const row of stored) {
+        if (!row || typeof row.content !== 'string' || !row.content.trim() || seen.has(row.content)) continue;
+        seen.add(row.content);
+        items.push({
+            content: row.content,
+            time: typeof row.time === 'string' ? row.time : '',
+            savedAt: Number.isSafeInteger(row.savedAt) ? row.savedAt :
+                Number.isSafeInteger(row.id) ? row.id : null
+        });
+        if (items.length === HISTORY_LIMIT) break;
+    }
+    return {items};
+}
+
+function writeHistory(items) {
+    try {
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(items));
+    } catch (error) {
+        return error?.name === 'QuotaExceededError' ? '浏览器存储空间不足' : '无法写入浏览器本地历史';
+    }
+    updateHistoryBadge(items);
+    return '';
 }
 
 function saveHistory(content) {
-    if (!content || content.trim().length < 10) return;
-    const history = getHistory();
+    const {items, error} = readHistory();
+    if (error) return error;
+    const now = new Date();
     const entry = {
-        id: Date.now(),
-        time: new Date().toLocaleString('zh-CN', { hour12: false }),
-        content: content,
-        preview: content.replace(/\n/g, ' ').slice(0, 80) + (content.length > 80 ? '…' : '')
+        content,
+        savedAt: now.getTime(),
+        time: now.toLocaleString('zh-CN', {hour12: false})
     };
-    const exists = history.some(h => h.content === content);
-    if (exists) return;
-    history.unshift(entry);
-    while (history.length > 20) history.pop();
-    localStorage.setItem('jhoraHistory', JSON.stringify(history));
+    return writeHistory([entry, ...items.filter(item => item.content !== content)].slice(0, HISTORY_LIMIT));
 }
 
-function updateHistoryBadge() {
-    const history = getHistory();
-    const badge = document.getElementById('historyBadge');
-    badge.textContent = history.length > 0 ? `(${history.length})` : '';
+function updateHistoryBadge(items = readHistory().items) {
+    document.getElementById('historyBadge').textContent = items.length ? `(${items.length})` : '';
 }
 
 function openHistoryModal() {
-    const history = getHistory();
+    const {items, error} = readHistory();
     const list = document.getElementById('historyList');
-    const count = document.getElementById('historyCount');
-    count.textContent = `共 ${history.length} 条`;
-
-    if (history.length === 0) {
-        list.innerHTML =
-        `<div class="history-empty">暂无历史记录<br><span style="font-size:12px;color:#4a5363;">合并生成后会自动保存</span></div>`;
-        document.getElementById('historyModal').classList.add('open');
-        return;
+    document.getElementById('historyCount').textContent = `共 ${items.length} 条`;
+    list.replaceChildren();
+    if (!items.length) {
+        const empty = document.createElement('div');
+        empty.className = 'history-empty';
+        empty.textContent = error || '暂无历史记录。合并生成后会自动保存。';
+        list.append(empty);
     }
 
-    let html = '';
-    history.forEach((item, index) => {
-        html += `
-            <div class="history-item" onclick="loadHistory(${item.id})">
-                <span class="del" onclick="event.stopPropagation();deleteHistory(${item.id})">✕</span>
-                <div class="time">${item.time}</div>
-                <div class="preview">${item.preview}</div>
-            </div>
-        `;
-    });
-    list.innerHTML = html;
+    for (const item of items) {
+        const row = document.createElement('div');
+        row.className = 'history-item';
+        row.addEventListener('click', () => loadHistory(item));
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'del';
+        remove.textContent = '✕';
+        remove.setAttribute('aria-label', '删除此历史记录');
+        remove.addEventListener('click', event => {
+            event.stopPropagation();
+            deleteHistory(item.content);
+        });
+        const open = document.createElement('button');
+        open.type = 'button';
+        open.className = 'history-open';
+        const time = document.createElement('span');
+        time.className = 'time';
+        time.textContent = item.time || '时间未知';
+        const preview = document.createElement('span');
+        preview.className = 'preview';
+        preview.textContent = item.content.slice(0, 80) + (item.content.length > 80 ? '…' : '');
+        open.append(time, preview);
+        row.append(remove, open);
+        list.append(row);
+    }
     document.getElementById('historyModal').classList.add('open');
 }
 
-function loadHistory(id) {
-    const history = getHistory();
-    const entry = history.find(h => h.id === id);
-    if (entry) {
-        document.getElementById('outputText').value = entry.content;
-        closeModal('historyModal');
-        showToast('✅ 已恢复历史记录');
-    }
+function loadHistory(item) {
+    activeHistorySnapshot = item.content;
+    document.getElementById('outputText').value = item.content;
+    document.getElementById('snapshotNotice').hidden = false;
+    closeModal('historyModal');
+    showToast('✅ 已打开历史快照');
 }
 
-function deleteHistory(id) {
-    let history = getHistory();
-    history = history.filter(h => h.id !== id);
-    localStorage.setItem('jhoraHistory', JSON.stringify(history));
-    updateHistoryBadge();
+function deleteHistory(content) {
+    const {items, error} = readHistory();
+    const failure = error || writeHistory(items.filter(item => item.content !== content));
+    if (failure) {
+        showToast('⚠️ 历史删除失败：' + failure);
+        return;
+    }
     openHistoryModal();
     showToast('🗑 已删除');
 }
 
 function clearAllHistory() {
-    if (confirm('确定要清空所有历史记录吗？')) {
-        localStorage.removeItem('jhoraHistory');
-        updateHistoryBadge();
-        openHistoryModal();
-        showToast('🗑 已清空全部历史');
+    if (!confirm('确定要清空所有历史记录吗？')) return;
+    try {
+        localStorage.removeItem(HISTORY_KEY);
+    } catch {
+        showToast('⚠️ 历史清空失败：无法删除浏览器本地历史');
+        return;
     }
+    updateHistoryBadge([]);
+    openHistoryModal();
+    showToast('🗑 已清空全部历史');
 }
 
 // ================================================================
@@ -393,11 +361,12 @@ let copiedText = '';
 
 function copyAndShowModal() {
     const output = document.getElementById('outputText');
-    if (!output.value.trim()) {
+    const content = getDisplayedResult();
+    if (!content.trim()) {
         showToast('⚠️ 输出区为空，请先生成文本');
         return;
     }
-    copiedText = output.value;
+    copiedText = content;
     navigator.clipboard.writeText(copiedText).then(() => {
         showToast('📋 已复制');
         document.getElementById('aiModal').classList.add('open');
@@ -557,6 +526,6 @@ function goToPrompt() {
 // ===== 页面初始化 =====
 // ================================================================
 document.addEventListener('DOMContentLoaded', function() {
-    applyPreset('minimal');
+    updateFilterBadge();
     updateHistoryBadge();
 });

@@ -1058,5 +1058,255 @@
             return check(empty && previewEmpty && count === 9 && el('pasteDasha').value === md,
                 {empty, previewEmpty, count});
         });
+    test('R4-SUPPLEMENT-PARITY', 'P1-05 C03 C05 C07 C12', 'GPT-4o 完整全盘与框2的职责外补充表',
+        '关闭五项、开启五项、再次关闭及重开，逐状态比较单段和合并，再尝试将补充表放框2',
+        '同一配置下输出一致，原文及空列保留，框2仍明确拒绝补充表', () => {
+            const ids = ['fCharaKaraka', 'fAshtakavarga', 'fShadbala', 'fVaiseshikamsa', 'fVimsopaka'];
+            const headers = ['Chara karaka', 'Ashtakavarga', 'Shadbala', 'Vaiseshikamsas', 'Vimsopaka'];
+            const supplemental = out => out.split('=== 补充数据 ===\n\n')[1]?.split(/\n\n=== /, 1)[0] || '';
+            inputs({full});
+            const passes = [false, true, false, true].map(on => {
+                filter(Object.fromEntries(ids.map(id => [id, on])));
+                const before = history().length;
+                clean('full');
+                const preview = supplemental(el('outputText').value);
+                const noSave = history().length === before;
+                const merged = supplemental(generate());
+                return {on, same: preview === merged, noSave, raw: el('pasteFull').value === full,
+                    expectedTables: headers.every(name => merged.includes(name) === on),
+                    emptyCell: !on || merged.includes('Mercury |  | 2-Bhedaka')};
+            });
+            const rejected = reject({div: A + full.split('\n').slice(102, 113).join('\n')}, /框2.*Chara karaka/);
+            return check(passes.every(({on, ...checks}) => Object.values(checks).every(Boolean)) &&
+                rejected.status === 'PASS', {passes, rejected: rejected.detail.notice});
+        });
+
+    // These are inert literal fixtures. The blank event attribute contains no code.
+    const literalHistory = '<b>样本</b>\n  &amp; <svg></svg> <span onclick="">空</span>';
+    test('R4-HISTORY-LITERAL', 'P1-08 C11', '本地纯文本记录，包含普通标签、SVG、实体及空事件属性',
+        '把含原样文本、旧预览和错误类型记录的数组写入本地存储，打开列表与快照',
+        '元数据和预览均为原样文本，未生成标记元素或事件属性，完整结果只进入只读文本框', () => {
+            const time = '<i>本地测试</i> &amp;';
+            localStorage.setItem('jhoraHistory', JSON.stringify([null, {content: {}},
+                {content: literalHistory, time, preview: '<em>旧预览</em>'}]));
+            handler('openHistoryModal()');
+            const list = el('historyList');
+            const preview = list.querySelector('.preview'), stamp = list.querySelector('.time');
+            const plain = preview?.textContent === literalHistory && stamp?.textContent === time;
+            const noMarkup = !list.querySelector('b, svg, i, em, [onclick]') &&
+                preview?.childElementCount === 0 && stamp?.childElementCount === 0;
+            click('#historyList .history-item');
+            const snapshot = el('outputText').value === literalHistory && el('outputText').readOnly;
+            return check(plain && noMarkup && snapshot && !el('snapshotNotice').hidden, {plain, noMarkup, snapshot});
+        });
+    test('R4-HISTORY-LITERAL-GENERATED', 'P1-08 C11', 'GPT-4o D1 加含普通标签和实体的日期字段',
+        '实际生成，查看历史预览与完整输出',
+        '标签、实体和空格原样保存，预览不产生标记节点', () => {
+            const rawDate = 'Date: <b>样本</b>  &amp;';
+            const out = put({full: rawDate + '\n' + A});
+            handler('openHistoryModal()');
+            const preview = el('historyList').querySelector('.preview');
+            const plain = preview?.textContent.includes(rawDate) && !preview.querySelector('b');
+            click('#historyList .history-item');
+            const snapshot = out.includes(rawDate) && el('outputText').value === out;
+            return check(plain && snapshot, {plain, snapshot});
+        });
+    test('R4-LEGACY-HISTORY', 'C04 P2-04', '旧数组混合重复、缺时间、空白差异和无效记录',
+        '只读取时核对顺序与原始字节，随后生成另一份结果',
+        '有效成品保留，严格区分空格和换行，重复整理，读取时不写回', () => {
+            const snapshots = ['文本 B\n', '文本 B ', '文本 B'];
+            const items = [{content:snapshots[0],time:'最新'}, null, {content:42}, {content:snapshots[1]},
+                {content:snapshots[0],time:'旧'}, {preview:'缺少正文'}, {content:snapshots[2],time:42}];
+            const raw = JSON.stringify(items);
+            localStorage.setItem('jhoraHistory', raw);
+            handler('openHistoryModal()');
+            const visible = [...el('historyList').querySelectorAll('.preview')].map(e => e.textContent);
+            const untouched = localStorage.getItem('jhoraHistory') === raw;
+            closeModal('historyModal');
+            const result = put({full: A});
+            const persisted = history().map(item => item.content);
+            return check(untouched && JSON.stringify(visible) === JSON.stringify(snapshots) &&
+                JSON.stringify(persisted) === JSON.stringify([result, ...snapshots]), {visible, untouched, count: persisted.length});
+        });
+    test('R4-SNAPSHOT-COPY', 'C11 C04 C12', '两套真实 D1 和模拟剪贴板写入',
+        '生成 A，换入 B 并查看 A 快照，调整已提交筛选后复制，再合并生成 B',
+        '复制选中快照且不增历史，筛选确认不修改快照，新清洗从 B 原文生成并退出快照', async () => {
+            const original = put({full: A});
+            inputs({full: B});
+            handler('openHistoryModal()');
+            click('#historyList .history-item');
+            filter({fAL: true});
+            let copied;
+            Object.defineProperty(navigator, 'clipboard', {value: {writeText: async value => { copied = value; }}});
+            handler('copyAndShowModal()');
+            await Promise.resolve();
+            const before = !el('snapshotNotice').hidden && el('outputText').value === original &&
+                history().length === 1 && el('pasteFull').value === B;
+            const result = generate();
+            const exited = el('snapshotNotice').hidden && /^AL\s/m.test(result) &&
+                result !== original && history().length === 2;
+            return check(before && copied === original && exited, {before, copiedSnapshot: copied === original, exited});
+        });
+    test('R4-EXPORT-EXACT', 'C11 C04', '前后含空格与换行的本地纯文本快照',
+        '查看快照后触发现有 TXT 导出并读取下载',
+        '下载内容含原有边界空白，与快照的实际字节一致', () => {
+            const content = '  保存的正文\r\n\r\n末行  \r\n';
+            localStorage.setItem('jhoraHistory', JSON.stringify([{content}]));
+            handler('openHistoryModal()');
+            click('#historyList .history-item');
+            handler('exportTxt()');
+            return content;
+        });
+    test('R4-HISTORY-RELOAD', 'C04', '两套真实 D1 依次生成 A、B、A',
+        '重新加载同源应用文档，核对读取顺序和容量，预览一次后检查存储',
+        '刷新后显示 A、B 两条，读取及单段预览不写入历史', async () => {
+            const first = put({full:A}), second = put({full:B});
+            put({full:A});
+            const storage = localStorage.getItem('jhoraHistory');
+            const frame = document.createElement('iframe');
+            const loaded = new Promise(resolve => { frame.onload = resolve; });
+            frame.src = location.pathname;
+            document.body.append(frame);
+            await loaded;
+            const page = frame.contentWindow;
+            page.openHistoryModal();
+            const titles = [...page.document.querySelectorAll('#historyList .preview')].map(node => node.textContent);
+            const expected = [first, second].map(value => value.slice(0, 80) + (value.length > 80 ? '…' : ''));
+            const sorted = String(titles) === String(expected) &&
+                page.document.getElementById('historyBadge').textContent === '(2)';
+            page.document.querySelector('#historyList .history-item')?.click();
+            const restored = page.document.getElementById('outputText').value === first;
+            clean('full');
+            const untouched = storage === localStorage.getItem('jhoraHistory');
+            frame.remove();
+            return check(sorted && restored && untouched, {sorted, restored, untouched});
+        });
+    test('R4-STORAGE-INIT', 'P2-04', '合法 JSON null 根结构，启动前已存入同源存储',
+        '用全新的应用文档读取异常历史，再打开历史和筛选',
+        '应用正常初始化，显示历史格式提示，原始存储保持原样', async () => {
+            localStorage.setItem('jhoraHistory', 'null');
+            const frame = document.createElement('iframe');
+            const loaded = new Promise(resolve => { frame.onload = resolve; });
+            frame.src = location.pathname;
+            document.body.append(frame);
+            await loaded;
+            const page = frame.contentWindow;
+            const badge = page.document.getElementById('modeBadge').textContent;
+            page.openHistoryModal();
+            page.openFilterModal();
+            const notes = page.document.getElementById('historyList').textContent;
+            const opened = page.document.getElementById('filterModal').classList.contains('open');
+            const preserved = localStorage.getItem('jhoraHistory') === 'null';
+            frame.remove();
+            return check(/极简模式.*4 项/.test(badge) && /格式.*保留/.test(notes) && opened && preserved,
+                {badge, notes, opened, preserved});
+        });
+    test('R4-STORAGE-PRESERVE-RAW', 'P2-04', '无效 JSON、错误根结构与读取权限拒绝',
+        '分别生成，查看历史界面并核对原存储',
+        '正确成品保留，仅报告历史失败，原始存储未覆盖，历史弹窗安全打开', () => {
+            const errors = [];
+            for (const raw of ['{broken', '{"unrecognized": true}', '[]']) {
+                localStorage.setItem('jhoraHistory', raw);
+                const read = Storage.prototype.getItem;
+                if (raw === '[]') Storage.prototype.getItem = () => { throw new DOMException('模拟拒绝','SecurityError'); };
+                const generated = put({full:A});
+                const feedback = notice();
+                handler('openHistoryModal()');
+                const modal = el('historyModal').classList.contains('open') && el('historyList').textContent.length > 0;
+                Storage.prototype.getItem = read;
+                const retained = localStorage.getItem('jhoraHistory') === raw;
+                errors.push({ok: tags(generated).includes('D1') && /清洗成功，历史保存失败/.test(feedback) &&
+                    retained && modal, feedback, retained, modal});
+                closeModal('historyModal');
+            }
+            return check(errors.every(row => row.ok), errors);
+        });
+    test('R4-STORAGE-DELETE-CLEAR', 'C04 P2-04', '两套真实 D1 及模拟权限拒绝',
+        '拒绝写入、删除和清空，恢复权限后再删除与清空',
+        '失败如实提示且不改变记录，权限恢复后删除和清空持久化', () => {
+            put({full:A}); put({full:B});
+            const raw = localStorage.getItem('jhoraHistory');
+            const {setItem, removeItem} = Storage.prototype;
+            const deny = () => { throw new DOMException('模拟拒绝','SecurityError'); };
+            const originalConfirm = window.confirm;
+            window.confirm = () => true;
+            Storage.prototype.setItem = deny;
+            Storage.prototype.removeItem = deny;
+            const out = put({full:B});
+            const saveWarning = notice();
+            handler('openHistoryModal()');
+            click('#historyList .history-item .del');
+            const deleteWarning = notice();
+            handler('clearAllHistory()');
+            const clearWarning = notice();
+            const preserved = raw === localStorage.getItem('jhoraHistory');
+            Storage.prototype.setItem = setItem;
+            Storage.prototype.removeItem = removeItem;
+            click('#historyList .history-item .del');
+            const deleted = history().length === 1;
+            handler('clearAllHistory()');
+            window.confirm = originalConfirm;
+            const cleared = history().length === 0 && !el('historyBadge').textContent;
+            return check(tags(out).includes('D1') && /历史保存失败/.test(saveWarning) &&
+                /删除失败/.test(deleteWarning) && /清空失败/.test(clearWarning) && preserved && deleted && cleared,
+                {saveWarning, deleteWarning, clearWarning, preserved, deleted, cleared});
+        });
+    test('R4-FILTER-DRAFT-LIVE', 'P1-10 C12', '真实 GPT-4o D1，极简已提交',
+        '开启 AL 草稿后直接从两个入口清洗，再确认、重开、取消手动回到极简的草稿',
+        '草稿不影响两入口与外部徽标，确认显示自定义与数量，重开显示已提交，取消保持不变', () => {
+            const initial = el('modeBadge').textContent;
+            inputs({full:A});
+            handler('openFilterModal()'); checked('fAL',true);
+            clean('full');
+            const preview = !/^AL\s/m.test(el('outputText').value);
+            const live = !/^AL\s/m.test(generate());
+            const unchanged = el('modeBadge').textContent === initial && !getFilterState().al &&
+                !el('presetMinimal').classList.contains('active-preset');
+            filterEnd('确认');
+            const badge = el('modeBadge').textContent;
+            const committed = getFilterState().al && /自定义.*5 项/.test(badge) && /^AL\s/m.test(generate());
+            handler('openFilterModal()');
+            const reopened = el('fAL').checked;
+            checked('fAL',false);
+            const highlight = el('presetMinimal').classList.contains('active-preset');
+            filterEnd('取消');
+            return check(preview && live && unchanged && committed && reopened && highlight &&
+                el('modeBadge').textContent === badge && el('pasteFull').value === A,
+                {preview, live, unchanged, committed, reopened, highlight, badge});
+        });
+    test('R4-FILTER-PRESET-RESET', 'P1-10 C12', '真实 GPT-4o D1，Panchang 独立开启',
+        '选择专业后确认；再重置草稿，确认并重新打开',
+        '提交前外部徽标不变，提交后准确显示专业或极简及数量，Panchang 和原文未变', () => {
+            const initial = el('modeBadge').textContent;
+            inputs({full:A});
+            checked('fKeepFullBirth',true);
+            handler('openFilterModal()');
+            el('presetPro').click();
+            const draftOnly = el('modeBadge').textContent === initial &&
+                el('presetPro').classList.contains('active-preset');
+            filterEnd('确认');
+            const pro = el('modeBadge').textContent;
+            const proCount = Object.values(getFilterState()).filter(Boolean).length;
+            handler('openFilterModal()'); handler('resetAllFilters()');
+            const resetDraft = el('modeBadge').textContent === pro && !el('fAL').checked &&
+                el('presetMinimal').classList.contains('active-preset');
+            filterEnd('确认');
+            const reset = el('modeBadge').textContent;
+            handler('openFilterModal()');
+            const reopened = !el('fAL').checked && el('fMD').checked &&
+                !el('fAD').checked && !el('fPratyantardasa').checked;
+            return check(draftOnly && /专业模式/.test(pro) && pro.includes(proCount + ' 项') &&
+                resetDraft && reset === initial && reopened && el('fKeepFullBirth').checked &&
+                el('pasteFull').value === A, {draftOnly, pro, resetDraft, reset, reopened});
+        });
+    test('R4-FILTER-ESCAPE', 'C12', '极简已提交，开启 AL 草稿',
+        'Escape 关闭弹窗，再次打开', '丢弃草稿，重开显示原已提交值', () => {
+            handler('openFilterModal()'); checked('fAL', true);
+            document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+            const closed = !el('filterModal').classList.contains('open');
+            handler('openFilterModal()');
+            return check(closed && !el('fAL').checked && !getFilterState().al,
+                {closed, reopenedAL: el('fAL').checked});
+        });
     window.regressionCases = cases;
 }
