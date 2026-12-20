@@ -68,7 +68,7 @@ def run_browser(server_url, fixtures):
                 with browser.new_context(accept_downloads=True) as context:
                     page = prepare(context)
                     invoke = "(id) => regressionCases.find(test => test.id === id).run()"
-                    if case_id == "EXPORT":
+                    if case_id in {"EXPORT", "R4-EXPORT-EXACT"}:
                         from playwright.sync_api import TimeoutError as PlaywrightTimeout
                         try:
                             with page.expect_download(timeout=4000) as pending:

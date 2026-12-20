@@ -88,6 +88,7 @@
         </div>
 
         <div class="output-area">
+            <p class="snapshot-notice" id="snapshotNotice" role="status" hidden>历史快照 · 如需重新筛选，请使用原始 JHora 数据重新清洗。</p>
             <textarea id="outputText" readonly placeholder="标准化星盘文本将在此显示…"></textarea>
         </div>
 
@@ -274,7 +275,7 @@
             </div>
             <div style="margin-top:16px;text-align:right;display:flex;gap:10px;justify-content:flex-end;">
                 <button class="btn" onclick="closeModal('filterModal')">取消</button>
-                <button class="btn btn-primary" onclick="closeModal('filterModal')">确认</button>
+                <button class="btn btn-primary" onclick="confirmFilters()">确认</button>
             </div>
         </div>
     </div>
