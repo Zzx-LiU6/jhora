@@ -175,7 +175,7 @@
                 <div class="filter-group">
                     <div class="fg-title">⏳ 大运体系</div>
                     <div class="fg-items">
-                        <label class="disabled"><input type="checkbox" checked disabled /> MD 主大运 <span style="color:#5a6373;font-size:10px;">🔒</span></label>
+                        <label><input type="checkbox" id="fMD" checked /> MD 主大运</label>
                         <label><input type="checkbox" id="fAD" /> AD 次大运</label>
                         <label><input type="checkbox" id="fPratyantardasa" /> PD 小小运</label>
                     </div>
@@ -357,7 +357,7 @@
             </div>
             <div class="glossary-group">
                 <div class="g-title">⏳ 大运层级</div>
-                <div class="g-item"><strong>MD 主大运</strong> — 人生主框架，<span class="tag">必留</span></div>
+                <div class="g-item"><strong>MD 主大运</strong> — 人生主框架，<span class="tag">可选</span></div>
                 <div class="g-item"><strong>AD 次大运</strong> — 看细运时开启</div>
                 <div class="g-item"><strong>Pratyantardasa 小小运</strong> — 看流年流月时开启，<span class="tag">极少用</span></div>
             </div>
@@ -371,6 +371,7 @@
     <div class="toast" id="toast"></div>
 
     <!-- 先加载解析引擎，再加载 UI -->
+    <script src="js/vimsottari.js"></script>
     <script src="js/jhora-parser.js"></script>
     <script src="js/app.js"></script>
 </body>

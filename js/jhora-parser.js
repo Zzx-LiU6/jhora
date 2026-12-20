@@ -280,177 +280,7 @@ window.JhoraParser = {
         });
     },
 
-    parseDashaBlocks: function(text) {
-        const blocks = text.split(/(?=Vimsottari Dasa:)/i).filter(s => s.trim().length > 0);
-        const result = { mdMap: {} };
-        for (const block of blocks) {
-            const lines = block.split('\n');
-            let currentMD = null;
-            let currentAD = null;
-            let inMaha = false;
-            let inAntar = false;
-            let inPraty = false;
-
-            for (const line of lines) {
-                const trimmed = line.trim();
-                if (!trimmed) continue;
-
-                if (/Maha Dasas:/i.test(trimmed)) {
-                    inMaha = true;
-                    inAntar = false;
-                    inPraty = false;
-                    continue;
-                }
-                if (/Antardasas in this MD:/i.test(trimmed)) {
-                    inAntar = true;
-                    inMaha = false;
-                    inPraty = false;
-                    continue;
-                }
-                if (/Pratyantardasas in this AD:/i.test(trimmed)) {
-                    inPraty = true;
-                    inAntar = false;
-                    inMaha = false;
-                    continue;
-                }
-
-                if (!inMaha && !inAntar && !inPraty) {
-                    let mdMatch = trimmed.match(/^([A-Za-z]+)\s+MD:\s+([\d-]+)\s+\(.*?\)\s*-\s*([\d-]+)\s+\(.*?\)/);
-                    if (mdMatch) {
-                        const name = mdMatch[1];
-                        const start = mdMatch[2];
-                        const end = mdMatch[3];
-                        if (!result.mdMap[name]) {
-                            result.mdMap[name] = { start, end, adMap: {} };
-                        }
-                        currentMD = name;
-                        currentAD = null;
-                        inMaha = false;
-                        inAntar = false;
-                        inPraty = false;
-                        continue;
-                    }
-                    let adMatch = trimmed.match(/^([A-Za-z]+)\s+AD:\s+([\d-]+)\s+\(.*?\)\s*-\s*([\d-]+)\s+\(.*?\)/);
-                    if (adMatch && currentMD) {
-                        const name = adMatch[1];
-                        const start = adMatch[2];
-                        const end = adMatch[3];
-                        if (!result.mdMap[currentMD].adMap[name]) {
-                            result.mdMap[currentMD].adMap[name] = { start, end, pdList: [] };
-                        }
-                        currentAD = name;
-                        inAntar = false;
-                        continue;
-                    }
-                }
-
-                if (inMaha) {
-                    const match = trimmed.match(/^([A-Za-z]+):\s+([\d-]+)\s+\(.*?\)\s*-\s*([\d-]+)\s+\(.*?\)/);
-                    if (match) {
-                        const name = match[1];
-                        const start = match[2];
-                        const end = match[3];
-                        if (!result.mdMap[name]) {
-                            result.mdMap[name] = { start, end, adMap: {} };
-                        }
-                        continue;
-                    }
-                }
-
-                if (inAntar) {
-                    const match = trimmed.match(/^([A-Za-z]+):\s+([\d-]+)\s+\(.*?\)\s*-\s*([\d-]+)\s+\(.*?\)/);
-                    if (match && currentMD) {
-                        const name = match[1];
-                        const start = match[2];
-                        const end = match[3];
-                        if (!result.mdMap[currentMD].adMap[name]) {
-                            result.mdMap[currentMD].adMap[name] = { start, end, pdList: [] };
-                        }
-                        currentAD = name;
-                        continue;
-                    }
-                }
-
-                if (inPraty) {
-                    const match = trimmed.match(/^([A-Za-z]+):\s+([\d-]+)\s+\(.*?\)\s*-\s*([\d-]+)\s+\(.*?\)/);
-                    if (match && currentAD && currentMD) {
-                        const name = match[1];
-                        const start = match[2];
-                        const end = match[3];
-                        result.mdMap[currentMD].adMap[currentAD].pdList.push({ name, start, end });
-                        continue;
-                    }
-                }
-            }
-        }
-        return result;
-    },
-
-    mergeDashaTrees: function(trees) {
-        const merged = { mdMap: {} };
-        for (const tree of trees) {
-            for (const [mdName, mdData] of Object.entries(tree.mdMap)) {
-                if (!merged.mdMap[mdName]) {
-                    merged.mdMap[mdName] = { start: mdData.start, end: mdData.end, adMap: {} };
-                }
-                for (const [adName, adData] of Object.entries(mdData.adMap)) {
-                    if (!merged.mdMap[mdName].adMap[adName]) {
-                        merged.mdMap[mdName].adMap[adName] = { start: adData.start, end: adData.end, pdList: [] };
-                    }
-                    for (const pd of adData.pdList) {
-                        const exists = merged.mdMap[mdName].adMap[adName].pdList.some(
-                            p => p.name === pd.name && p.start === pd.start && p.end === pd.end
-                        );
-                        if (!exists) {
-                            merged.mdMap[mdName].adMap[adName].pdList.push(pd);
-                        }
-                    }
-                }
-            }
-        }
-        return merged;
-    },
-
-    serializeDashaTree: function(tree, filters) {
-        const lines = [];
-        const showAD = filters.ad;
-        const showPD = filters.pratyantardasa;
-
-        // 按 MD 开始时间排序，而不是按字母
-        const mdNames = Object.keys(tree.mdMap).sort((a, b) => {
-            const dateA = new Date(tree.mdMap[a].start);
-            const dateB = new Date(tree.mdMap[b].start);
-            return dateA - dateB;
-        });
-
-        for (const mdName of mdNames) {
-            const md = tree.mdMap[mdName];
-            lines.push(`${mdName} MD: ${md.start} ~ ${md.end}`);
-            if (showAD) {
-                // AD 和 PD 也按时间排序
-                const adNames = Object.keys(md.adMap).sort((a, b) => {
-                    const dateA = new Date(md.adMap[a].start);
-                    const dateB = new Date(md.adMap[b].start);
-                    return dateA - dateB;
-                });
-                for (const adName of adNames) {
-                    const ad = md.adMap[adName];
-                    lines.push(`  ${adName} AD: ${ad.start} ~ ${ad.end}`);
-                    if (showPD && ad.pdList.length > 0) {
-                        const pdSorted = ad.pdList.sort((a, b) => {
-                            const dateA = new Date(a.start);
-                            const dateB = new Date(b.start);
-                            return dateA - dateB;
-                        });
-                        for (const pd of pdSorted) {
-                            lines.push(`    ${pd.name}: ${pd.start} ~ ${pd.end}`);
-                        }
-                    }
-                }
-            }
-        }
-        return lines.join('\n');
-    },
+    parseDashaBlocks: window.VimsottariDasa.parse,
 
     extractDashaFromFull: function(text) {
         const lines = text.split('\n');
@@ -461,7 +291,9 @@ window.JhoraParser = {
                 inDasha = true;
             }
             if (inDasha) {
-                if (/Moola Dasa|Ashtottari Dasa|Kalachakra Dasa|Narayana Dasa|Sudasa/i.test(line)) break;
+                const next = line.trim();
+                if ((!VIMSOTTARI_HEADER.test(next) && DASA_BOUNDARY.test(next)) ||
+                    /^Body\b/i.test(next) || ASCII_CHART_LINE.test(next) || supplementType(next)) break;
                 dashaLines.push(line);
             }
         }
@@ -605,24 +437,18 @@ window.JhoraParser = {
         }
 
         if (include('dasha') || only === 'full') {
-            const detailed = include('dasha') ? dasha : '';
-            const source = detailed || (full && this.extractDashaFromFull(full));
-            if (detailed) {
-                const invalidLine = detailed.split('\n').map(line => line.trim()).find(line => line &&
-                    !VIMSOTTARI_HEADER.test(line) &&
-                    !/^(?:Maha Dasas|Antardasas in this MD|Pratyantardasas in this AD):$/i.test(line) &&
-                    !/^[A-Za-z]+(?:\s+(?:MD|AD))?:\s+[\d-]+\s+\([^)]*\)\s*-\s*[\d-]+\s+\([^)]*\)$/.test(line));
-                if (invalidLine) throw new Error(`框3大运文本无法识别：${invalidLine}`);
-            }
-            if (source) {
-                const tree = this.parseDashaBlocks(source);
-                const dashaStr = this.serializeDashaTree(this.mergeDashaTrees([tree]), filters);
-                if (dashaStr) {
-                    outputSections.push('=== Vimsottari 大运 ⭐ ===', dashaStr);
-                } else if (detailed) {
-                    throw new Error('框3未识别到有效的 Vimsottari 大运，请检查独立大运文本');
-                } else {
-                    warnings.push('框1的内置大运目前无法解析，请在框3粘贴详细大运');
+            const embedded = full && this.extractDashaFromFull(full);
+            const fromFull = embedded ? this.parseDashaBlocks(embedded, '框1') : null;
+            const fromDasha = dasha ? this.parseDashaBlocks(dasha, '框3') : null;
+            if (fromFull && fromDasha) window.VimsottariDasa.checkConflicts(fromFull, fromDasha);
+
+            const selectedSource = fromDasha || fromFull;
+            if (selectedSource) {
+                const result = window.VimsottariDasa.serialize(selectedSource, filters);
+                if (result) outputSections.push('=== Vimsottari 大运 ⭐ ===', result);
+                else if (!(full || divisional || transit) || only === 'dasha') {
+                    // 合法的大运输入可被筛选为空，此时不生成仅含占位提示的历史。
+                    return {text: '', warning: '当前筛选没有可输出的大运层级'};
                 }
             }
         }

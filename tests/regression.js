@@ -181,13 +181,14 @@
     for (const chart of ['gpt-4o', 'gpt-5']) {
         test('MD-' + chart, 'C02 C09', chart + '/dasha-md.txt',
             '解析独立 MD', '9 个顺序周期，首项和末项起始日与原文一致', () => {
-                const result = parser.parseDashaBlocks(f('dasha-md', chart)).mdMap;
-                const keys = Object.keys(result);
+                const periods = parser.parseDashaBlocks(f('dasha-md', chart)).periods;
+                const result = Object.fromEntries(periods.map(node => [node.name, node]));
+                const keys = periods.map(node => node.name);
                 const isA = chart === 'gpt-4o';
-                return check(keys.length === 9 && result[isA ? 'Sat' : 'Sun']?.start ===
-                    (isA ? '2016-01-24' : '2023-07-11') && result[isA ? 'Jup' : 'Ven']?.start ===
+                return check(keys.length === 9 && result[isA ? 'Sat' : 'Sun']?.start.date ===
+                    (isA ? '2016-01-24' : '2023-07-11') && result[isA ? 'Jup' : 'Ven']?.start.date ===
                     (isA ? '2120-01-26' : '2123-07-13') &&
-                    keys.every((k, i) => i === 0 || result[keys[i-1]].end === result[k].start),
+                    keys.every((k, i) => i === 0 || result[keys[i-1]].end.date === result[k].start.date),
                     {count: keys.length, first: keys[0], last: keys.at(-1)});
             });
     }
@@ -199,18 +200,20 @@
     ]) {
         test('DASHA-' + kind, 'C09 P1-03', 'gpt-4o/dasha-' + kind + '.txt',
             '解析独立子周期及显式父级', '9 个子区间归入正确父级，起止及相邻边界与原文日期对应', () => {
-                const map = parser.parseDashaBlocks(f('dasha-' + kind)).mdMap;
-                const children = kind.startsWith('ad') ? Object.values(map[parent]?.adMap || {}) :
-                    map.Sat?.adMap[parent]?.pdList || [];
-                const first = children[0]?.start, last = children.at(-1)?.end;
+                const {periods} = parser.parseDashaBlocks(f('dasha-' + kind));
+                const mdName = kind.startsWith('ad') ? parent : 'Sat';
+                const mdNode = periods.find(node => node.name === mdName);
+                const children = kind.startsWith('ad') ? mdNode?.children || [] :
+                    mdNode?.children.find(node => node.name === parent)?.children || [];
+                const first = children[0]?.start.date, last = children.at(-1)?.end.date;
                 return check(children.length === 9 && first === begin && last === end &&
-                    children.every((c, i) => i === 0 || children[i-1].end === c.start),
+                    children.every((c, i) => i === 0 || children[i-1].end.date === c.start.date),
                     {parent, count: children.length, first, last});
             });
     }
     test('DASHA-TIME', 'C02 C09', 'gpt-4o/dasha-ad-mercury.txt 第 3 行',
         '解析详细 MD，检查结果是否具备起止时间精度', '保留原文 20:46:03 与 5:23:13 的语义', () => {
-            const node = parser.parseDashaBlocks(f('dasha-ad-mercury')).mdMap.Merc;
+            const node = parser.parseDashaBlocks(f('dasha-ad-mercury')).periods.find(node => node.name === 'Merc');
             const clocks = JSON.stringify(node).match(/\b\d{1,2}:\d\d:\d\d\b/g) || [];
             return check(clocks.includes('20:46:03') && clocks.includes('5:23:13'), {clocks});
         });
@@ -328,14 +331,14 @@
     test('PD-PARENT-SWITCH', 'C09 P1-03', 'GPT-4o Sat AD 列表，追加真实 Moon AD 标题及 PD 区块（去掉重复导出总标题）',
         '解析同一 Vimsottari 区块', '9 个 PD 归入显式 Moon AD，其他 AD 无 PD', () => {
             const moonTail = pd.slice(pd.indexOf('  Moon AD:'));
-            const ads = parser.parseDashaBlocks(ad + moonTail).mdMap.Sat.adMap;
-            const distribution = Object.fromEntries(Object.entries(ads).map(([k,v]) => [k, v.pdList.length]));
+            const root = parser.parseDashaBlocks(ad + moonTail).periods.find(node => node.name === 'Sat');
+            const distribution = Object.fromEntries(root.children.map(node => [node.name, node.children.length]));
             return check(distribution.Moon === 9 && Object.entries(distribution).every(([k,n]) => k === 'Moon' || n === 0),
                 distribution);
         });
     test('PD-ONLY', 'C09 P2-01', 'GPT-4o Moon PD + 独立完整 MD', '关闭 AD，只选择 PD',
         'Moon AD 与 Sat MD 归属可见，首个 PD 及日期可见，不输出无关 MD', () => {
-            filter({fAD: false, fPratyantardasa: true});
+            filter({fMD: false, fAD: false, fPratyantardasa: true});
             const out = put({dasha: md + pd});
             const parent = /Sat MD/.test(out) && /Moon AD/.test(out);
             const child = out.includes('2027-02-14');
@@ -670,11 +673,13 @@
             return check(fallback && priority, {fallback, priority});
         });
     test('R1-FALLBACK-COMPACT', 'C02 P1-09', 'GPT-4o 真实全盘紧凑大运，框3空白',
-        '合并并检查框1大运限制提示', '保留有效 D1，明确提示源格式未解析；未生成虚假的大运区块', () => {
+        '合并并核对回退来源与精度', '保留有效 D1，输出框1的真实 MD 起日，不伪造终点、时刻或 PD', () => {
+            filter({fAD: true, fPratyantardasa: true});
             const out = put({full, dasha: ' \n '});
-            const actual = tags(out), falseDasha = /=== Vimsottari/.test(out), feedback = notice();
-            return check(String(actual) === 'D1' && !falseDasha && /框1.*无法解析/.test(feedback),
-                {actual, falseDasha, feedback});
+            const actual = tags(out), dasha = out.split('=== Vimsottari 大运 ⭐ ===')[1] || '';
+            const hasStart = /Sat MD: 2016-01-24（开始）/.test(dasha);
+            const invented = /~|\(\d{1,2}:\d\d:\d\d\)| PD:/.test(dasha);
+            return check(String(actual) === 'D1' && hasStart && !invented, {actual, hasStart, invented});
         });
     for (const chart of ['gpt-4o', 'gpt-5']) {
         test('R2-TABLES-' + chart, 'C07 P1-01', chart + '/full-chart.txt',
@@ -682,7 +687,8 @@
             'Chara 8×3、Ashtakavarga 8×13、Shadbala 7×6、Vaiseshikamsas 9×3、Vimsopaka 9×5', () => {
                 filter({}, 'presetPro');
                 const out = put({full: f('full-chart', chart)});
-                const blocks = out.split('=== 补充数据 ===\n\n')[1]?.split('\n\n') || [];
+                const supplemental = out.match(/^=== 补充数据 ===\n\n([\s\S]*?)(?=\n\n=== |$(?![\s\S]))/m)?.[1];
+                const blocks = supplemental?.split('\n\n') || [];
                 const shapes = blocks.map(block => {
                     let rows = block.split('\n').map(line => line.split('|').map(cell => cell.trim()));
                     if (rows[0][0].startsWith('Ashtakavarga')) rows.shift();
@@ -877,6 +883,180 @@
                     line.slice(0, 54) + house.padEnd(11) + line.slice(65))
             }, /框4.*House/));
             return check(results.every(r => r.status === 'PASS'), results.map(r => r.detail));
+        });
+    const satPD = f('dasha-pd-saturn-sun');
+    const mercAD = f('dasha-ad-mercury');
+    const combine = (...parts) => parts.join('\n\n');
+    for (const chart of ['gpt-4o','gpt-5']) {
+        test('R3-COMPACT-TREE-' + chart, 'C02 P1-09', chart + '/full-chart.txt',
+            '提取实际 Vimsottari 段并检验结构、父级与其他体系边界',
+            '9 个 MD 各有 9 个 AD，只有起始日，首尾组与原文一致，后续 Moola 不进入树', () => {
+                const embedded = parser.extractDashaFromFull(f('full-chart', chart));
+                const tree = parser.parseDashaBlocks(embedded, '框1');
+                const [first, last] = [tree.periods[0], tree.periods.at(-1)];
+                const expected = chart === 'gpt-4o' ? ['Sat','2016-01-24','Jup','Rah','2133-09-04'] :
+                    ['Sun','2023-07-11','Ven','Ket','2142-05-11'];
+                const actual = [first.name, first.start.date, last.name, last.children.at(-1).name,
+                    last.children.at(-1).start.date];
+                const shape = tree.periods.length === 9 && tree.periods.every(node =>
+                    node.children.length === 9 && node.children[0].name === node.name &&
+                    node.children[0].start.date === node.start.date &&
+                    [node, ...node.children].every(n => n.end === null && n.start.clock === null) &&
+                    node.children.every(n => n.children.length === 0));
+                return check(String(actual) === String(expected) && shape && !/Moola Dasa/.test(embedded),
+                    {actual, shape, lastEmbeddedLine: embedded.trim().split('\n').at(-1)});
+            });
+    }
+    test('R3-ORDER-DEDUP', 'C09 P1-03 P1-04', 'GPT-4o MD、Sat/Merc 两份 AD、Sun/Moon 两份 PD',
+        '正序、逆序和重复粘贴解析，比较明确父级和时间',
+        '方向无关，重复不扩展，Sat/Merc 下的同名 AD 及 Sun/Moon 下的同名 PD 各自保留', () => {
+            const files = [md, ad, mercAD, pd, satPD];
+            const normal = parser.parseDashaBlocks(combine(...files));
+            const reverse = parser.parseDashaBlocks(combine(...files.slice().reverse(), pd, ad, md));
+            const sat = normal.periods.find(n => n.name === 'Sat');
+            const merc = normal.periods.find(n => n.name === 'Merc');
+            const sunAD = sat.children.find(n => n.name === 'Sun');
+            const moonAD = sat.children.find(n => n.name === 'Moon');
+            const otherSun = merc.children.find(n => n.name === 'Sun');
+            const moons = [sunAD, moonAD].map(parent => parent.children.find(n => n.name === 'Moon')?.start.date);
+            const equal = JSON.stringify(normal) === JSON.stringify(reverse);
+            const declarationsJoined = sat.listed && sunAD.listed && moonAD.listed;
+            return check(equal && declarationsJoined && normal.periods.length === 9 && sat.children.length === 9 &&
+                merc.children.length === 9 && sunAD.children.length === 9 && moonAD.children.length === 9 &&
+                otherSun?.start.date === '2041-04-18' && String(moons) === '2026-02-01,2026-12-29',
+                {equal, declarationsJoined, count: normal.periods.length, moons, mercSun: otherSun?.start.date});
+        });
+    test('R3-NO-IMPLICIT-PARENT', 'C09 P1-03', '独立 AD 删去 MD，独立 PD 删去 AD，或用新总标题隔断父级',
+        '分别与有效 D1 合并', '三种输入均拒绝，不能借用前一个列表行作父级', () => {
+            const results = [
+                ad.replace(/^ .* MD:.*$/m, ''),
+                pd.replace(/^ +Moon AD:.*$/m, ''),
+                ad + '\nVimsottari Dasa:\n' + pd.slice(pd.indexOf('   Pratyantardasas'))
+            ].map(dasha => reject({full: A, dasha}, /框3.*父级/));
+            return check(results.every(r => r.status === 'PASS'), results.map(r => r.detail));
+        });
+    test('R3-PARENT-ONLY', 'C02 C09', 'GPT-4o Moon PD 导出的两个父级声明，移除 PD 列表',
+        '将只有声明的文本放框3，框1留有完整紧凑段',
+        '明确拒绝缺列表的框3，不把声明当成列表，也不回退', () => {
+            const prefix = pd.slice(0, pd.indexOf('   Pratyantardasas'));
+            return reject({full, dasha: prefix}, /框3.*父级声明.*周期列表/);
+        });
+    test('R3-SWITCH-MD', 'C09 P1-03', 'GPT-4o Sat PD 段后接 Merc AD 段，省去第二个 Vimsottari 总标题',
+        '解析同一标题内从 PD 切换到另一显式 MD',
+        'Sat / Moon 仍有9条 PD，Merc 仅有自己的9条 AD', () => {
+            const {periods} = parser.parseDashaBlocks(combine(pd, mercAD.replace(/^Vimsottari Dasa:/, '')));
+            const [sat, merc] = periods;
+            return check(sat.name === 'Sat' && sat.children[0].children.length === 9 &&
+                merc.name === 'Merc' && merc.children.length === 9 && merc.children.every(n => !n.children.length),
+                {sat: sat.name, satPD: sat.children[0].children.length, merc: merc.name, mercAD: merc.children.length});
+        });
+    test('R3-SAME-AD-IN-PARENT', 'C09 P1-04', 'GPT-4o Sat AD 中将 Sun 那一条重命名为 Sat，日期不变',
+        '解析同一 MD 内两个起止日期不同的 Sat AD',
+        '保留两个记录及各自的真实开始日', () => {
+            const {periods} = parser.parseDashaBlocks(ad.replace(/^  Sun:/m, '  Sat:'));
+            const dates = periods[0].children.filter(n => n.name === 'Sat').map(n => n.start.date);
+            return check(String(dates) === '2016-01-24,2026-01-15', {dates});
+        });
+    test('R3-OUTSIDE-PARENT', 'C09 P2-02', 'Sat AD 首行提前一天；Moon PD 尾行在 AD 末日超出一秒',
+        '分别合并两份派生输入', '明确指出 AD 或 PD 超出父级，拒绝写入历史', () => {
+            const results = [
+                ad.replace('Sat: 2016-01-24', 'Sat: 2016-01-23'),
+                pd.replace(/(Sun: .*2028-07-30 \()6:11:16/, (_, prefix) => prefix + '6:11:17')
+            ].map(dasha => reject({dasha}, /超出父级/));
+            return check(results.every(r => r.status === 'PASS'), results.map(r => r.detail));
+        });
+    test('R3-CALENDAR', 'P2-02', '衍生的同日详细周期，含世纪闰年、非法时间及等端点',
+        '核对 2000/2028 闰日、非闰日、24点、非法分钟/秒与相等起止时刻',
+        '只接受合法闰日同日递增区间，错误明确且不生成历史', () => {
+            const detail = (start, end) => 'Vimsottari Dasa:\nMaha Dasas:\nSun: ' + start + ' - ' + end;
+            const bad = [
+                ['1900-02-29 (5:00:00)','1900-03-01 (6:00:00)'],
+                ['2027-02-29 (5:00:00)','2027-03-01 (6:00:00)'],
+                ['2028-02-29 (24:00:00)','2028-03-01 (6:00:00)'],
+                ['2028-02-29 (5:60:00)','2028-03-01 (6:00:00)'],
+                ['2028-02-29 (5:00:60)','2028-03-01 (6:00:00)'],
+                ['2028-02-29 (5:00:00)','2028-02-29 (05:00:00)']
+            ].map(([start,end]) => reject({dasha: detail(start, end)}, /日期|时间|区间/));
+            const legal = ['2000','2028'].map(year => put({
+                dasha: detail(year + '-02-29 (5:00:00)', year + '-02-29 (05:00:01)')
+            }));
+            return check(bad.every(r => r.status === 'PASS') &&
+                legal.every(out => out.includes('(5:00:00) ~ ') && out.includes('(05:00:01)')),
+                {rejects: bad.map(r => r.detail.notice), legal: legal.map(out => out.match(/^Sun MD:.*$/m)?.[0])});
+        });
+    test('R3-SAME-SOURCE-CONFLICT', 'P1-04 P2-02', '同一 Sat MD 起点完全相同，末端差一秒的详细记录',
+        '框3重复导入冲突的区间', '不覆盖原记录，报告 Sat MD 两个端点并终止', () =>
+            reject({dasha: combine(md, md.replaceAll('20:46:03', '20:46:04'))},
+                /Sat MD.*20:46:03.*20:46:04/));
+    test('R3-CROSS-TIMESTAMP', 'C02 C04', 'GPT-4o D1 后接详细 MD，框3独立 MD 的第一个末端差一秒',
+        '关闭 MD、AD、PD 后合并两来源，随后单段清洗框1',
+        '筛选关闭仍阻止两条路径，提示两来源与精确冲突，历史不增加', () => {
+            filter({fMD: false, fAD: false, fPratyantardasa: false});
+            const source = {full: combine(A, md), dasha: md.replace('20:46:03', '20:46:04')};
+            const pattern = /框1与框3.*Sat MD.*20:46:03.*20:46:04/;
+            const result = reject(source, pattern);
+            clean('full');
+            return check(result.status === 'PASS' && !el('outputText').value && !history().length && pattern.test(notice()),
+                {merge: result.detail, preview: notice()});
+        });
+    test('R3-CROSS-SAME-DAY-DISJOINT', 'C02 P1-04', '经度样本加两份人工同名、同日起始但区间前后相接的详细 MD',
+        '框1放起早的周期，框3放同日稍后的周期',
+        '时间上不重叠不强行对应，只输出框3的区间', () => {
+            const row = (start, end) => 'Vimsottari Dasa:\nMaha Dasas:\nSun: 2028-02-29 (' +
+                start + ') - 2028-02-29 (' + end + ')';
+            const out = put({full: combine(A,row('5:00:00','6:00:00')), dasha: row('6:00:00','7:00:00')});
+            const actual = out.match(/^Sun MD: .*$/gm) || [];
+            return check(actual.length === 1 && actual[0].includes('(6:00:00) ~ 2028-02-29 (7:00:00)'),
+                {actual, notice: notice()});
+        });
+    test('R3-COMPACT-INVALID', 'P2-02', 'GPT-4o 真实紧凑段把首个 AD 的日期改成非法闰日',
+        '生成并校验框1错误与历史', '拒绝非法日历日期，无成品和成功历史', () =>
+            reject({full: full.replace('Sat  Sat 2016-01-24','Sat  Sat 2017-02-29')}, /框1.*日期.*2017-02-29/));
+    test('R3-CROSS-PD-PRIORITY', 'C02 C09', 'GPT-4o 完整全盘与真实 Moon 单一 PD 导出',
+        '启用 MD、AD、PD 后合并', '只输出9条 PD 与明确的 Sat / Moon 父级，不从框1补齐 AD 或 MD', () => {
+            filter({fMD: true, fAD: true, fPratyantardasa: true});
+            const out = put({full, dasha: pd});
+            const shown = [...out.matchAll(/^\s*([A-Za-z]+) (MD|AD|PD):[^\n]*$/gm)].map(m => [m[1],m[2],m[0].includes('（父级）')]);
+            return check(shown.length === 11 && String(shown[0]) === 'Sat,MD,true' &&
+                String(shown[1]) === 'Moon,AD,true' && shown.slice(2).every(r => r[1] === 'PD' && !r[2]),
+                {shown});
+        });
+    test('R3-ALL-FILTERS', 'C09 C03', 'GPT-4o 真实 MD+Sat AD+Sun/Moon PD，另放独立 D1',
+        '遍历 MD/AD/PD 的 8 种组合，再恢复全选，核对输入不变',
+        '完整层级只随各自开关输出，父级只保留归属，全部未选时仍有 D1 且无大运', () => {
+            const raw = combine(md, ad, pd, satPD);
+            inputs({full: A, dasha: raw});
+            const combinations = [];
+            for (let bits = 0; bits < 8; bits++) {
+                const [m,a,p] = [4,2,1].map(n => Boolean(bits & n));
+                filter({fMD: m, fAD: a, fPratyantardasa: p});
+                const out = generate();
+                const levels = {MD: 0, AD: 0, PD: 0}, parents = {MD: [], AD: []};
+                for (const match of out.matchAll(/^\s*([A-Za-z]+) (MD|AD|PD):[^\n]*$/gm)) {
+                    if (match[0].includes('（父级）')) parents[match[2]].push(match[1]);
+                    else levels[match[2]]++;
+                }
+                const passed = String(tags(out)) === 'D1' &&
+                    /=== Vimsottari/.test(out) === Boolean(bits) &&
+                    levels.MD === (m ? 9 : 0) && levels.AD === (a ? 9 : 0) && levels.PD === (p ? 18 : 0) &&
+                    String(parents.MD) === (!m && (a || p) ? 'Sat' : '') &&
+                    String(parents.AD) === (!a && p ? 'Sun,Moon' : '') && el('pasteDasha').value === raw;
+                combinations.push({switches: [m,a,p], levels, parents, passed});
+            }
+            return check(combinations.every(item => item.passed), combinations);
+        });
+    test('R3-FILTERED-ONLY-INPUT', 'C09 C04', 'GPT-4o 独立 MD，关闭全部大运选项',
+        '输入只有框3，分别单段清洗和合并，再开启 MD',
+        '关闭时没有大运成品或历史，原文不变，开启后重新输出9条 MD', () => {
+            filter({fMD: false, fAD: false, fPratyantardasa: false});
+            const off = put({dasha: md});
+            const empty = !off && !history().length && /没有可输出/.test(notice());
+            clean('dasha');
+            const previewEmpty = !el('outputText').value && !history().length;
+            filter({fMD: true});
+            const count = (generate().match(/^[A-Za-z]+ MD:/gm) || []).length;
+            return check(empty && previewEmpty && count === 9 && el('pasteDasha').value === md,
+                {empty, previewEmpty, count});
         });
     window.regressionCases = cases;
 }
