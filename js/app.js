@@ -93,6 +93,7 @@ function getFilterState() {
         shadbala: document.getElementById('fShadbala').checked,
         vaiseshikamsa: document.getElementById('fVaiseshikamsa').checked,
         // 大运
+        md: document.getElementById('fMD').checked,
         ad: document.getElementById('fAD').checked,
         pratyantardasa: document.getElementById('fPratyantardasa').checked,
     };
@@ -148,6 +149,7 @@ function resetAllFilters(showToastMsg) {
     document.getElementById('fShadbala').checked = false;
     document.getElementById('fVaiseshikamsa').checked = false;
     // 大运
+    document.getElementById('fMD').checked = true;
     document.getElementById('fAD').checked = false;
     document.getElementById('fPratyantardasa').checked = false;
 
@@ -257,6 +259,10 @@ function generateOutput(only = null) {
         const gender = document.querySelector('input[name="gender"]:checked')?.value;
         const {text: result, warning} = window.JhoraParser.buildOutput(inputs, filters, keepFullBirth, only, gender);
 
+        if (!result) {
+            showToast('⚠️ ' + warning);
+            return;
+        }
         output.value = result;
         if (!only) {
             saveHistory(result);
