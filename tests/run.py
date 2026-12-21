@@ -42,9 +42,54 @@ def check_viewport(page):
     page.locator("#filterModal .close-btn").click()
     closed = not page.locator("#filterModal").is_visible()
     button("openFilterModal()").click()
-    page.locator("#presetPro").click()
+    details = page.locator("#advancedFilters")
+    collapsed = details.get_attribute("open") is None
+    page.locator("#filterModal .close-btn").press("Shift+Tab")
+    focus_wrapped = page.locator("#filterModal").get_by_role("button", name="确认", exact=True).evaluate(
+        "element => document.activeElement === element")
+    details.locator("summary").press("Enter")
+    expanded = details.get_attribute("open") is not None
+    page.locator("#fSree").check()
+    advanced_usable = page.locator("#advancedFilterCount").inner_text() == "已选 1/11 项"
+    page.locator("#presetComplete").click()
+    layout.append(no_overflow())
+    geometry = page.evaluate("""() => {
+        const bounds = selector => document.querySelector(selector).getBoundingClientRect();
+        const close = (a, b) => Math.abs(a - b) <= 1;
+        const desktop = innerWidth > 550;
+        const pairs = [['#filterBasics', '#filterDasa'], ['#advancedLagna', '#advancedUpagraha'],
+            ['#advancedSphuta', '#advancedDerived']];
+        const cards = pairs.map(([a, b]) => {
+            const first = bounds(a), second = bounds(b);
+            return desktop ? close(first.width, second.width) && close(first.height, second.height) &&
+                close(first.top, second.top) && close(first.bottom, second.bottom) && first.right < second.left :
+                close(first.left, second.left) && close(first.right, second.right) && first.bottom < second.top;
+        });
+        const presets = ['#presetMinimal', '#presetBalanced', '#presetComplete'].map(bounds);
+        const evenPresets = presets.every(rect =>
+            close(rect.width, presets[0].width) && close(rect.top, presets[0].top));
+        const labelsFit = [...document.querySelectorAll('.filter-panel label, .preset-row button')]
+            .every(label => label.scrollWidth <= label.clientWidth + 1);
+        const note = document.querySelector('.important-note');
+        const credit = document.querySelector('.author-credit');
+        const name = credit.querySelector('span');
+        const noteStyle = getComputedStyle(note), creditStyle = getComputedStyle(credit);
+        const nameStyle = getComputedStyle(name);
+        const gap = credit.getBoundingClientRect().top - note.getBoundingClientRect().bottom;
+        return {cards, evenPresets, labelsFit, author: {
+            noteSize: noteStyle.fontSize, creditSize: creditStyle.fontSize, gap,
+            creditWeight: creditStyle.fontWeight, nameWeight: nameStyle.fontWeight,
+            noteColor: noteStyle.color, creditColor: creditStyle.color, nameColor: nameStyle.color,
+            valid: close(gap, 24) && parseFloat(noteStyle.fontSize) - parseFloat(creditStyle.fontSize) === 1 &&
+                creditStyle.fontWeight === '400' && nameStyle.fontWeight === '600' &&
+                creditStyle.color === noteStyle.color &&
+                nameStyle.color === getComputedStyle(document.querySelector('.action-bar .btn-primary')).backgroundColor &&
+                creditStyle.textAlign === 'center' && creditStyle.position === 'static'
+        }};
+    }""")
     page.locator("#filterModal").get_by_role("button", name="确认", exact=True).click()
-    confirmed = "专业" in page.locator("#modeBadge").inner_text() and not page.locator("#filterModal").is_visible()
+    confirmed = "完整模式已启用 · 32 项" == page.locator("#modeBadge").inner_text() and not page.locator("#filterModal").is_visible()
+    focus_restored = button("openFilterModal()").evaluate("element => document.activeElement === element")
 
     button("openHistoryModal()").click()
     layout.append(no_overflow())
@@ -59,8 +104,12 @@ def check_viewport(page):
     recovered = "D1" in page.locator("#outputText").input_value() and not page.locator("#snapshotNotice").is_visible()
     layout.append(no_overflow())
     detail = dict(width=page.viewport_size["width"], noHorizontalOverflow=layout, generated=generated,
-                  closed=closed, confirmed=confirmed, snapshot=snapshot, rejected=rejected, recovered=recovered)
-    return {"status": "PASS" if all(layout) and all([generated, closed, confirmed, snapshot, rejected, recovered])
+                  closed=closed, confirmed=confirmed, snapshot=snapshot, rejected=rejected, recovered=recovered,
+                  collapsed=collapsed, expanded=expanded, advancedUsable=advanced_usable,
+                  focusWrapped=focus_wrapped, focusRestored=focus_restored, geometry=geometry)
+    return {"status": "PASS" if all(layout) and all([generated, closed, confirmed, snapshot, rejected, recovered,
+             collapsed, expanded, advanced_usable, focus_wrapped, focus_restored, all(geometry["cards"]),
+             geometry["evenPresets"], geometry["labelsFit"], geometry["author"]["valid"]])
             else "FAIL", "detail": detail}
 
 
@@ -157,7 +206,7 @@ def run_browser(server_url, fixtures):
                     errors = []
                     page.on("pageerror", lambda error: errors.append(str(error)))
                     invoke = "(id) => regressionCases.find(test => test.id === id).run()"
-                    if case_id in {"EXPORT", "R4-EXPORT-EXACT", "R5-EXPORT-STALE"}:
+                    if case_id in {"EXPORT", "R4-EXPORT-EXACT", "R5-EXPORT-STALE", "R6-AUTHOR-EXPORT"}:
                         from playwright.sync_api import TimeoutError as PlaywrightTimeout
                         try:
                             with page.expect_download(timeout=4000) as pending:

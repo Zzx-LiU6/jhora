@@ -128,9 +128,9 @@
             const preserved = /^AL\s+0 Ar 00' 00\.00"/m.test(on);
             return check(preserved && !/^AL\s/m.test(off), {preserved, disabledRemoved: !/^AL\s/m.test(off)});
         });
-    test('SUP-EMPTY', 'C07 P1-01', 'gpt-4o/full-chart.txt 146–156 行', '框1专业模式合并；检查 Vaiseshikamsas',
+    test('SUP-EMPTY', 'C07 P1-01', 'gpt-4o/full-chart.txt 146–156 行', '框1完整模式合并；检查 Vaiseshikamsas',
         '保留表头、三列；Sun 两列为空，Mercury 中间列为空、末列为 2-Bhedaka', () => {
-            filter({}, 'presetPro');
+            filter({}, 'presetComplete');
             const part = put({full}).split('Vaiseshikamsas')[1]?.split('Vimsopaka')[0] || '';
             const row = name => part.split('\n').find(l => l.trimStart().startsWith(name))?.split('|').map(s => s.trim());
             const sun = row('Sun'), merc = row('Mercury');
@@ -142,15 +142,15 @@
                 {header, sun, merc}, part && !part.includes('|') ? 'NOT IMPLEMENTED' : 'FAIL');
         });
     test('SUP-BOUNDARY', 'C07 P1-01', 'GPT-4o 全盘 Chara、Ashtakavarga 至 Planet Activity',
-        '框1专业合并，检查补充区块尾界', '保留选中表格，排除 Pinda、Planet Age/Activity 和 ASCII 盘', () => {
-            filter({}, 'presetPro');
+        '框1综合合并，检查补充区块尾界', '保留选中表格，排除 Pinda、Planet Age/Activity 和 ASCII 盘', () => {
+            filter({}, 'presetComplete');
             const out = put({full});
             const valid = ['Chara karaka', 'Ashtakavarga', 'Shadbala', 'Vimsopaka'].every(s => out.includes(s));
             const leaked = /Sodhya Pinda|Planet\s+(Age|Activity)|^\+---/m.test(out);
             return check(valid && !leaked, {valid, leaked});
         });
     test('SUP-ASCII-SWITCH', 'C07 P1-01', 'GPT-4o 全盘在 Vimsopaka 前插入同文件第一张 ASCII 盘',
-        '框1专业合并', '边界之后的 Vimsopaka 仍被识别，ASCII 盘仍被排除', () => {
+        '框1综合合并', '边界之后的 Vimsopaka 仍被识别，ASCII 盘仍被排除', () => {
             const lines = full.split('\n');
             const board = lines.slice(193, 218).join('\n');
             const altered = full.replace(/^(Vimsopaka Dasa Varga.*)$/m, board + '\n$1');
@@ -161,7 +161,7 @@
             return check(kept && !ascii, {kept, ascii});
         });
     test('SUP-ASCII-ACTIVE', 'C07 P1-01', 'GPT-4o 全盘在已开启的 Ashtakavarga 表头后插入同文件第一张 ASCII 盘',
-        '框1专业合并', '边界之后的 Vimsopaka 仍被识别，ASCII 盘仍被排除', () => {
+        '框1综合合并', '边界之后的 Vimsopaka 仍被识别，ASCII 盘仍被排除', () => {
             const board = full.split('\n').slice(193, 218).join('\n');
             const altered = full.replace(/^(Ashtakavarga of Rasi Chart:)$/m, '$1\n' + board);
             const out = put({full: altered});
@@ -171,8 +171,8 @@
             return check(kept && !ascii, {kept, ascii});
         });
     test('SUP-ENTRY', 'P1-05 C03', 'GPT-4o 全盘前 193 行放框1',
-        '专业模式直接合并，再单段清洗并合并', '两条路径均保留已选 Shadbala', () => {
-            filter({}, 'presetPro');
+        '综合模式直接合并，再单段清洗并合并', '两条路径均保留已选 Shadbala', () => {
+            filter({}, 'presetBalanced');
             const direct = /Shadbala/.test(put({full: full.split('\n').slice(0, 193).join('\n')}));
             clean('full');
             const after = /Shadbala/.test(generate());
@@ -257,7 +257,7 @@
         });
     test('REFILTER', 'C03 P0-01', 'GPT-4o 独立 D1，含 AL', '极简单段清洗、确认开启 AL、合并',
         '从原始数据恢复 AL，并保留必需点', () => {
-            inputs({full: A}); clean('full'); filter({fAL: true});
+            filter({}, 'presetMinimal'); inputs({full: A}); clean('full'); filter({fAL: true});
             const out = generate(), restored = /^AL\s/m.test(section(out, 'D1'));
             const absent = missingBodies(section(out, 'D1'));
             return check(restored && !absent.length, {restored, absent});
@@ -299,8 +299,8 @@
                 {first: out.includes('2016-01-24'), detailEnd: out.includes('2136-01-26'), notice: notice()});
         });
     test('DASHA-COVERAGE', 'C02', '同一 GPT-4o 全盘 + Sat 的独立 AD（仅覆盖一个 MD）',
-        '专业模式合并', '接受覆盖范围差异，仅输出框3实际覆盖的 Sat 及 AD', () => {
-            filter({}, 'presetPro');
+        '综合模式合并', '接受覆盖范围差异，仅输出框3实际覆盖的 Sat 及 AD', () => {
+            filter({}, 'presetBalanced');
             const out = put({full, dasha: ad});
             const sat = /Sat MD:/.test(out), moon = /Moon AD:/.test(out);
             const other = /Merc MD:/.test(out);
@@ -359,9 +359,9 @@
             const selections = controls.map(control => control.checked);
             return check(String(selections) === 'false,false,true', {selections});
         });
-    test('AD-ONLY', 'C09', 'GPT-4o Sat AD', '专业模式只显示 AD 与 MD',
+    test('AD-ONLY', 'C09', 'GPT-4o Sat AD', '综合模式只显示 AD 与 MD',
         '显示 Moon AD 及 Sat MD，未补造 PD', () => {
-            filter({}, 'presetPro');
+            filter({}, 'presetBalanced');
             const out = put({dasha: ad});
             return check(/Sat MD/.test(out) && /Moon AD/.test(out) && !out.includes('2027-02-14'),
                 {hasSat: /Sat MD/.test(out), hasMoon: /Moon AD/.test(out), inventedPD: out.includes('2027-02-14')});
@@ -475,6 +475,7 @@
         });
     test('HISTORY-SNAPSHOT', 'C11', '两套真实 D1', '生成 A，随后换输入 B 并开启 AL，再打开历史首项',
         '恢复 A 成品，保留当前输入及筛选，不保存原始工作会话', () => {
+            filter({fAL: false});
             const snapshot = put({full: A});
             inputs({full: B}); filter({fAL: true});
             const before = ['pasteFull','pasteDivisional','pasteDasha','pasteTransit'].map(id => el(id).value);
@@ -528,6 +529,7 @@
         test('FILTER-' + action, 'C12 P1-10', 'GPT-4o D1（含 AL）',
             '打开极简筛选，开启 AL，使用 ' + action + ' 关闭再生成',
             '未确认 AL 继续关闭；预设标识保持；结果不含 AL', () => {
+                filter({}, 'presetMinimal');
                 const before = el('modeBadge').textContent;
                 handler('openFilterModal()'); checked('fAL', true); close();
                 const out = put({full: A}), leaked = /^AL\s/m.test(out);
@@ -535,26 +537,29 @@
                     {leaked, before, badge: el('modeBadge').textContent});
             });
     }
-    test('FILTER-PRESET-DRAFT', 'C12 P1-10', '极简切换专业，随后取消',
+    test('FILTER-PRESET-DRAFT', 'C12 P1-10', '极简切换完整，随后取消',
         '打开弹窗并切换预设，观察未确认徽章与取消后的输出',
         '徽章不预先变化，取消后极简仍生效', () => {
+            filter({}, 'presetMinimal');
             const before = el('modeBadge').textContent;
-            handler('openFilterModal()'); el('presetPro').click();
+            handler('openFilterModal()'); el('presetComplete').click();
             const draft = el('modeBadge').textContent;
             filterEnd('取消');
             const leaked = /^AL\s/m.test(put({full: A}));
             return check(before === draft && !leaked, {before, draft, leaked});
         });
-    test('FILTER-RESET-DRAFT', 'C12 P1-10', '专业模式后打开弹窗重置',
-        '确认专业，再在新草稿重置，取消后生成',
-        '取消恢复默认后仍保留已确认专业选项', () => {
-            filter({}, 'presetPro');
+    test('FILTER-RESET-DRAFT', 'C12 P1-10', '完整模式后打开弹窗恢复默认',
+        '确认完整，再在新草稿恢复默认，取消后生成',
+        '取消恢复默认后仍保留已确认完整选项', () => {
+            filter({}, 'presetComplete');
             handler('openFilterModal()'); handler('resetAllFilters()'); filterEnd('取消');
-            const retained = /^AL\s/m.test(put({full: A}));
-            return check(retained, {retained, badge: el('modeBadge').textContent});
+            const retained = /^AL\s/m.test(put({full: A})) && /^Uranus\s/m.test(el('outputText').value);
+            return check(retained && /完整模式/.test(el('modeBadge').textContent),
+                {retained, badge: el('modeBadge').textContent});
         });
     test('FILTER-CONFIRM', 'C12', 'GPT-4o D1；勾选 AL',
         '确定后生成', 'AL 生效且输入字节未改动', () => {
+            filter({}, 'presetMinimal');
             inputs({full: A}); filter({fAL: true});
             const included = /^AL\s/m.test(generate());
             return check(included && el('pasteFull').value === A, {included, retained: el('pasteFull').value === A});
@@ -683,9 +688,9 @@
         });
     for (const chart of ['gpt-4o', 'gpt-5']) {
         test('R2-TABLES-' + chart, 'C07 P1-01', chart + '/full-chart.txt',
-            '专业模式合并，核对五张表的表头、行数以及列数',
+            '完整模式合并，核对五张表的表头、行数以及列数',
             'Chara 8×3、Ashtakavarga 8×13、Shadbala 7×6、Vaiseshikamsas 9×3、Vimsopaka 9×5', () => {
-                filter({}, 'presetPro');
+                filter({}, 'presetComplete');
                 const out = put({full: f('full-chart', chart)});
                 const supplemental = out.match(/^=== 补充数据 ===\n\n([\s\S]*?)(?=\n\n=== |$(?![\s\S]))/m)?.[1];
                 const blocks = supplemental?.split('\n\n') || [];
@@ -717,9 +722,9 @@
             });
     }
     test('R2-SUP-BOUNDARIES', 'C07 P1-01', 'GPT-4o 全盘派生，在两条 Chara 行之间插空白，在表尾插未知区块和其他大运',
-        '专业模式合并，核查表前后有效内容',
+        '完整模式合并，核查表前后有效内容',
         '空白后仍保留 Chara 后续行，未知区块和其他大运不混入，Ashtakavarga 与 Vimsopaka 仍保留', () => {
-            filter({}, 'presetPro');
+            filter({}, 'presetComplete');
             const edited = full.replace(/^(AmK\s+Saturn)/m, '\n$1')
                 .replace(/^Ashtakavarga of Rasi Chart:/m, 'Unknown supplement:\nExperimental marker 123\n' +
                     'Yogini Dasa:\nUnexpected Dasa row 2024\n\nAshtakavarga of Rasi Chart:');
@@ -730,7 +735,7 @@
             return check(kept && !leaked, {kept, leaked});
         });
     test('R2-SUP-ASCII-ROWS', 'C07 P1-01', 'GPT-4o 全盘，在 Ashtakavarga 的 As 行与 Su 行之间插入同文件 ASCII 星盘',
-        '专业模式合并，核对相邻数据行',
+        '完整模式合并，核对相邻数据行',
         'As、Su 与后续各表保留，ASCII 不出现在成品中', () => {
             const board = full.split('\n').slice(193, 218).join('\n');
             const edited = full.replace(/^(Su\s+4\*\s+4\s+2.*)$/m, board + '\n$1');
@@ -740,18 +745,18 @@
             return check(as && su && !ascii && /Vimsopaka \| Dasa Varga/.test(out), {as, su, ascii});
         });
     test('R2-SUP-TRAILING', 'C07', 'GPT-4o Vaiseshikamsas 的 Moon 最后一列置空，保留列空格',
-        '专业模式合并，读取 Moon 的全部字段',
+        '完整模式合并，读取 Moon 的全部字段',
         'Moon 保留第一项数值，尾列为空且仍为三列', () => {
-            filter({}, 'presetPro');
+            filter({}, 'presetComplete');
             const edited = full.replace(/^(Moon +2-Paarijaata +)3-Kusuma( +)$/m, '$1        $2');
             const row = put({full: edited}).split('Vaiseshikamsas')[1]?.split('Vimsopaka')[0]
                 .match(/^Moon.*$/m)?.[0].split('|').map(cell => cell.trim());
             return check(JSON.stringify(row) === JSON.stringify(['Moon', '2-Paarijaata', '']), {row});
         });
     test('SUP-AMBIGUOUS', 'C07', 'GPT-4o Vaiseshikamsas 一行折叠列分隔，使 2-Bhedaka 的原列无法确认',
-        '专业模式合并，读取失败表格、相邻表格和提示',
+        '完整模式合并，读取失败表格、相邻表格和提示',
         '保留该表原始排版并提醒列边界不可靠，其他表格继续输出', () => {
-            filter({}, 'presetPro');
+            filter({}, 'presetComplete');
             const edited = full.replace(/^Mercury +2-Bhedaka +$/m, 'Mercury 2-Bhedaka');
             const out = put({full: edited});
             const raw = /^Vaiseshikamsas Dasa Varga \(10\) Shodasa Varga \(16\)$/m.test(out) &&
@@ -1131,6 +1136,7 @@
     test('R4-SNAPSHOT-COPY', 'C11 C04 C12', '两套真实 D1 和模拟剪贴板写入',
         '生成 A，换入 B 并查看 A 快照，调整已提交筛选后复制，再合并生成 B',
         '复制选中快照且不增历史，筛选确认不修改快照，新清洗从 B 原文生成并退出快照', async () => {
+            filter({fAL: false});
             const original = put({full: A});
             inputs({full: B});
             handler('openHistoryModal()');
@@ -1198,7 +1204,7 @@
             const opened = page.document.getElementById('filterModal').classList.contains('open');
             const preserved = localStorage.getItem('jhoraHistory') === 'null';
             frame.remove();
-            return check(/极简模式.*4 项/.test(badge) && /格式.*保留/.test(notes) && opened && preserved,
+            return check(/综合模式.*8 项/.test(badge) && /格式.*保留/.test(notes) && opened && preserved,
                 {badge, notes, opened, preserved});
         });
     test('R4-STORAGE-PRESERVE-RAW', 'P2-04', '无效 JSON、错误根结构与读取权限拒绝',
@@ -1254,6 +1260,7 @@
     test('R4-FILTER-DRAFT-LIVE', 'P1-10 C12', '真实 GPT-4o D1，极简已提交',
         '开启 AL 草稿后直接从两个入口清洗，再确认、重开、取消手动回到极简的草稿',
         '草稿不影响两入口与外部徽标，确认显示自定义与数量，重开显示已提交，取消保持不变', () => {
+            filter({}, 'presetMinimal');
             const initial = el('modeBadge').textContent;
             inputs({full:A});
             handler('openFilterModal()'); checked('fAL',true);
@@ -1264,7 +1271,7 @@
                 !el('presetMinimal').classList.contains('active-preset');
             filterEnd('确认');
             const badge = el('modeBadge').textContent;
-            const committed = getFilterState().al && /自定义.*5 项/.test(badge) && /^AL\s/m.test(generate());
+            const committed = getFilterState().al && /自定义.*1 项/.test(badge) && /^AL\s/m.test(generate());
             handler('openFilterModal()');
             const reopened = el('fAL').checked;
             checked('fAL',false);
@@ -1275,32 +1282,33 @@
                 {preview, live, unchanged, committed, reopened, highlight, badge});
         });
     test('R4-FILTER-PRESET-RESET', 'P1-10 C12', '真实 GPT-4o D1，Panchang 独立开启',
-        '选择专业后确认；再重置草稿，确认并重新打开',
-        '提交前外部徽标不变，提交后准确显示专业或极简及数量，Panchang 和原文未变', () => {
+        '选择完整后确认；再恢复默认草稿，确认并重新打开',
+        '提交前外部徽标不变，提交后准确显示完整或综合及数量，Panchang 和原文未变', () => {
             const initial = el('modeBadge').textContent;
             inputs({full:A});
             checked('fKeepFullBirth',true);
             handler('openFilterModal()');
-            el('presetPro').click();
+            el('presetComplete').click();
             const draftOnly = el('modeBadge').textContent === initial &&
-                el('presetPro').classList.contains('active-preset');
+                el('presetComplete').classList.contains('active-preset');
             filterEnd('确认');
-            const pro = el('modeBadge').textContent;
-            const proCount = Object.values(getFilterState()).filter(Boolean).length;
+            const complete = el('modeBadge').textContent;
+            const completeCount = Object.values(getFilterState()).filter(Boolean).length;
             handler('openFilterModal()'); handler('resetAllFilters()');
-            const resetDraft = el('modeBadge').textContent === pro && !el('fAL').checked &&
-                el('presetMinimal').classList.contains('active-preset');
+            const resetDraft = el('modeBadge').textContent === complete && !el('fVaiseshikamsa').checked &&
+                el('presetBalanced').classList.contains('active-preset');
             filterEnd('确认');
             const reset = el('modeBadge').textContent;
             handler('openFilterModal()');
-            const reopened = !el('fAL').checked && el('fMD').checked &&
-                !el('fAD').checked && !el('fPratyantardasa').checked;
-            return check(draftOnly && /专业模式/.test(pro) && pro.includes(proCount + ' 项') &&
+            const reopened = el('fAL').checked && el('fMD').checked &&
+                el('fAD').checked && !el('fVaiseshikamsa').checked && !el('fPratyantardasa').checked;
+            return check(draftOnly && /完整模式/.test(complete) && complete.includes(completeCount + ' 项') &&
                 resetDraft && reset === initial && reopened && el('fKeepFullBirth').checked &&
-                el('pasteFull').value === A, {draftOnly, pro, resetDraft, reset, reopened});
+                el('pasteFull').value === A, {draftOnly, complete, resetDraft, reset, reopened});
         });
     test('R4-FILTER-ESCAPE', 'C12', '极简已提交，开启 AL 草稿',
         'Escape 关闭弹窗，再次打开', '丢弃草稿，重开显示原已提交值', () => {
+            filter({}, 'presetMinimal');
             handler('openFilterModal()'); checked('fAL', true);
             document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
             const closed = !el('filterModal').classList.contains('open');
@@ -1456,6 +1464,7 @@
     test('SNAPSHOT-STALE', 'R-03 C11 C12', 'GPT-4o / GPT-5 D1 及全盘',
         '编辑输入、取消草稿、确认筛选、修改性别/Panchang、重清洗、故意失败及查看快照',
         '仅相关输入或已确认设置标记过期；旧结果可见，重清洗清除标记；按 R1 处理失败', () => {
+            filter({fAL: false});
             const original = put({full: full});
             const initial = Boolean(original) && !isStale();
             inputs({full: B});
@@ -1491,6 +1500,7 @@
     test('R5-STALE-PREVIEW', 'R-03 C03', 'GPT-4o Transit、D1、MD、全盘及 GPT-5 全盘',
         '分别预览行运及大运，编辑无关输入和设置，再修改相关设置及清空原文',
         '预览只对对应原始数据、相关筛选或大运来源变更标记过期', () => {
+            filter({fAL: false, fAD: false});
             inputs({full, dasha: md, transit: f('transit')});
             clean('transit');
             const original = el('outputText').value;
@@ -1606,6 +1616,156 @@
         '同一配置第二页读取本地历史，另一配置检查隔离，然后从第二页清空',
         '同源共享浏览器配置可继续看到历史；独立上下文为空；显式清空对同配置生效',
         () => put({full: A}));
+
+    const presetKeys = {
+        minimal: [],
+        balanced: ['md', 'ad', 'charaKaraka', 'ashtakavarga', 'vimsopaka', 'shadbala', 'al', 'ul'],
+        complete: ['outer', 'md', 'ad', 'pratyantardasa', 'charaKaraka', 'ashtakavarga', 'vimsopaka',
+            'shadbala', 'vaiseshikamsa', 'al', 'ul', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9',
+            'a10', 'a11', 'sree', 'varnada', 'varnadas', 'otherLagna', 'maandi', 'gulika',
+            'otherUpagraha', 'sphutaYoga', 'otherSphuta', 'bhrigu', 'kunda']
+    };
+    const modeNames = {minimal: '极简模式', balanced: '综合模式', complete: '完整模式'};
+    const matchingSettings = (settings, mode) =>
+        Object.keys(settings).length === 32 &&
+        presetKeys.complete.every(key => settings[key] === presetKeys[mode].includes(key));
+    const selectedPreset = () => [...el('filterModal').querySelectorAll('[data-preset][aria-pressed="true"]')]
+        .map(button => button.dataset.preset).join();
+    const advancedSummary = () => el('advancedFilters').querySelector('summary');
+
+    test('R6-PRESET-CONFIG', 'C03 C09 C12', '三组完整配置及初始状态',
+        '检查默认值，逐项核对三个预设的草稿、徽标、提交和必保项',
+        '三个预设与批准的 32 项配置完全一致，计数分别为 0、8、32；必保项保持锁定', () => {
+            const initial = matchingSettings(getFilterState(), 'balanced') &&
+                el('modeBadge').textContent === '综合模式已启用 · 8 项' && !el('fKeepFullBirth').checked;
+            checked('fKeepFullBirth', true);
+            const modes = Object.entries(modeNames).map(([mode, label]) => {
+                const previous = getFilterState();
+                const badge = el('modeBadge').textContent;
+                handler('openFilterModal()');
+                el('filterModal').querySelector(`[data-preset="${mode}"]`).click();
+                const draft = Object.fromEntries(presetKeys.complete.map(key => [key, el(FILTER_CONTROLS[key]).checked]));
+                const draftOnly = matchingSettings(draft, mode) && selectedPreset() === mode &&
+                    el('filterDraftStatus').textContent === `${label} · 已选 ${presetKeys[mode].length} 项（仅计可选项）` &&
+                    JSON.stringify(getFilterState()) === JSON.stringify(previous) && el('modeBadge').textContent === badge;
+                const locked = [...el('filterBasics').querySelectorAll('input:disabled')];
+                locked.forEach(input => input.click());
+                filterEnd('确认');
+                return {mode, draftOnly, committed: matchingSettings(getFilterState(), mode) &&
+                    el('modeBadge').textContent === `${label}已启用 · ${presetKeys[mode].length} 项`,
+                    locked: locked.length === 2 && locked.every(input => input.checked),
+                    panchang: el('fKeepFullBirth').checked};
+            });
+            return check(initial && modes.every(({mode, ...checks}) => Object.values(checks).every(Boolean)),
+                {initial, modes});
+        });
+
+    test('R6-PRESET-OUTPUT', 'C03 C05 C07 C09 C12', '现有完整样本，组合 MD、AD 和 PD 导出',
+        '比较三种预设从同一输入得到的 D1、补充计算及大运层级',
+        '只输出预设选中且已有的数据；必保项始终存在，永久剔除项目不进入输出', () => {
+            const raw = {full, dasha: combine(md, ad, pd)};
+            const names = ['Chara karaka', 'Ashtakavarga', 'Vimsopaka', 'Shadbala', 'Vaiseshikamsas'];
+            const modes = Object.keys(presetKeys).map(mode => {
+                filter({}, `preset${mode[0].toUpperCase()}${mode.slice(1)}`);
+                const out = put(raw);
+                const d1 = section(out, 'D1').split('\n').filter(line => line && !line.startsWith('Body'));
+                const tables = names.filter(name => out.includes(name)).length;
+                const levels = ['MD', 'AD', 'PD'].filter(level =>
+                    new RegExp(`^\\s*\\w+ ${level}:.*$`, 'm').test(out));
+                return {mode, tables, levels, d1Rows: d1.length, valid: !missingBodies(section(out, 'D1')).length &&
+                    (mode === 'minimal' ? d1.length === 10 && tables === 0 && !levels.length :
+                        mode === 'balanced' ? d1.length === 12 && tables === 4 && String(levels) === 'MD,AD' :
+                            d1.length > 12 && tables === 5 && String(levels) === 'MD,AD,PD') &&
+                    !/Sodhya Pinda|Planet\s+(Age|Activity)/i.test(out) &&
+                    el('pasteFull').value === full && el('pasteDasha').value === raw.dasha};
+            });
+            return check(modes.every(row => row.valid), {modes});
+        });
+
+    test('R6-ADVANCED-MAPPING', 'C03 C12', 'GPT-4o D1，现有进阶筛选对应的全部行类型',
+        '从极简逐次单独打开每个进阶开关，并同时生成左右数据对照',
+        '每个开关仅保留其现有数据组，必保项和原文保持', () => {
+            const expected = {
+                fSree: /^Sree Lagna\s/, fVarnada: /^Varnada Lagna\s/, fVarnadas: /^V(?:[2-9]|1[0-2])\s/,
+                fOtherLagna: /^(?:Bhava|Hora|Ghati|Vighati|Pranapada|Indu) Lagna\s/,
+                fMaandi: /^Maandi\s/, fGulika: /^Gulika\s/,
+                fOtherUpagraha: /^(?:Dhooma|Vyatipata|Parivesha|Indra Chapa|Upaketu|Kaala|Mrityu|Artha Prahara|Yama Ghantaka)\s+\d/,
+                fSphutaYoga: /^(?:Yoga Sphuta|Avayoga Sphuta)\s/,
+                fOtherSphuta: /^(?:Prana Sphuta|Deha Sphuta|Mrityu Sphuta|Sookshma TriSphuta|Tithi Sphuta|Rahu Tithi Sphuta|Kshetra Sphuta|Beeja Sphuta|TriSphuta|ChatusSphuta|PanchaSphuta)\s/,
+                fBhrigu: /^Bhrigu Bindu\s/, fKunda: /^Kunda\s/
+            };
+            filter({}, 'presetMinimal');
+            const base = new Set(section(put({full: A}), 'D1').trim().split('\n').map(line => line.trim()));
+            const cases = Object.entries(expected).map(([id, pattern]) => {
+                filter({[id]: true}, 'presetMinimal');
+                const output = section(generate(), 'D1');
+                const added = output.trim().split('\n').map(line => line.trim()).filter(line => !base.has(line));
+                const raw = A.split('\n').filter(line => pattern.test(line)).map(line => line.trim());
+                return {id, count: added.length, valid: raw.length > 0 && JSON.stringify(added) === JSON.stringify(raw) &&
+                    !missingBodies(output).length && el('pasteFull').value === A};
+            });
+            return check(cases.every(row => row.valid), {cases});
+        });
+
+    test('R6-ADVANCED-DRAFT', 'C03 C11 C12 R-03', 'GPT-4o D1 与进阶折叠草稿',
+        '切换折叠及完整预设、恢复默认、手动匹配综合、取消、确认，再在快照上操作',
+        '草稿计数实时且不改外部状态；打开始终折叠；仅相关配置提交使普通输出过期', () => {
+            const result = put({full: A});
+            const badge = el('modeBadge').textContent;
+            const count = () => el('advancedFilterCount').textContent;
+            handler('openFilterModal()');
+            const initial = !el('advancedFilters').open && count() === '已选 0/11 项' && !isStale();
+            el('presetComplete').click();
+            const collapsed = !el('advancedFilters').open && count() === '已选 11/11 项' && !isStale() &&
+                el('modeBadge').textContent === badge;
+            advancedSummary().click();
+            el('presetComplete').click();
+            const open = el('advancedFilters').open;
+            handler('resetAllFilters()');
+            const reset = el('advancedFilters').open && count() === '已选 0/11 项' && selectedPreset() === 'balanced';
+            checked('fSree', true);
+            const custom = !selectedPreset() && count() === '已选 1/11 项' && !isStale() &&
+                /自定义筛选.*9 项/.test(el('filterDraftStatus').textContent);
+            checked('fSree', false);
+            const matched = selectedPreset() === 'balanced' && count() === '已选 0/11 项';
+            checked('fSree', true);
+            filterEnd('取消');
+            const cancelled = !isStale() && el('modeBadge').textContent === badge && el('outputText').value === result;
+            handler('openFilterModal()');
+            const reopened = !el('advancedFilters').open && !el('fSree').checked;
+            advancedSummary().click();
+            checked('fSree', true);
+            filterEnd('确认');
+            const committed = isStale() && /自定义筛选.*9 项/.test(el('modeBadge').textContent);
+            handler('openHistoryModal()');
+            click('#historyList .history-item');
+            filter({}, 'presetComplete');
+            const historyUnchanged = !el('snapshotNotice').hidden && !isStale() &&
+                el('outputText').value === result && history().length === 1;
+            const evidence = {initial, collapsed, open, reset, custom, matched, cancelled, reopened, committed, historyUnchanged};
+            return check(Object.values(evidence).every(Boolean), evidence);
+        });
+
+    test('R6-AUTHOR-OUTPUT', 'C04 C11', 'GPT-4o D1 与模拟剪贴板写入',
+        '生成、复制、读取历史条目',
+        '署名仅属于界面；所得正文、剪贴板和历史不包含署名', async () => {
+            const out = put({full: A});
+            let copied;
+            setClipboard({writeText: async text => { copied = text; }});
+            await copyAndShowModal();
+            const credit = document.querySelector('.author-credit')?.textContent;
+            return check(credit === 'Made by LiU' && copied === out &&
+                history()[0]?.content === out && !out.includes(credit),
+                {credit, copiedExact: copied === out, historyExact: history()[0]?.content === out});
+        });
+
+    test('R6-AUTHOR-EXPORT', 'C11', 'GPT-4o D1 生成并真实下载',
+        '从普通输出导出 TXT 并按字节读回',
+        'TXT 与成品完全相同，正文不含署名', () => {
+            const out = put({full: A});
+            handler('exportTxt()');
+            return out && !out.includes('Made by LiU') ? out : null;
+        });
 
     window.regressionCases = cases;
 }

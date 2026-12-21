@@ -10,8 +10,12 @@ function showToast(msg) {
 }
 
 function closeModal(id) {
-    if (id === 'filterModal') filterDraft = null;
     document.getElementById(id).classList.remove('open');
+    if (id === 'filterModal') {
+        filterDraft = null;
+        filterOpener?.focus();
+        filterOpener = null;
+    }
 }
 
 function getPasteEl(type) {
@@ -40,9 +44,14 @@ function openTutorialModal() {
 
 function openFilterModal() {
     if (filterDraft) return;
+    filterOpener = document.activeElement;
     filterDraft = {...committedFilters};
+    advancedFilters.open = false;
     renderFilterDraft();
-    document.getElementById('filterModal').classList.add('open');
+    filterModal.classList.add('open');
+    const panel = filterModal.querySelector('.filter-panel');
+    panel.scrollTop = 0;
+    panel.querySelector('.close-btn').focus();
 }
 
 function openGlossaryModal() {
@@ -68,40 +77,57 @@ const FILTER_CONTROLS = {
     charaKaraka: 'fCharaKaraka', ashtakavarga: 'fAshtakavarga', vimsopaka: 'fVimsopaka', shadbala: 'fShadbala',
     vaiseshikamsa: 'fVaiseshikamsa', md: 'fMD', ad: 'fAD', pratyantardasa: 'fPratyantardasa',
 };
-const MINIMAL_FILTERS = ['charaKaraka', 'ashtakavarga', 'vimsopaka', 'md'];
-const PRO_FILTERS = [...MINIMAL_FILTERS, 'outer', 'sree', 'varnada', 'bhrigu', 'al', 'ul',
-    'a2', 'a4', 'a7', 'a10', 'a11', 'maandi', 'gulika', 'shadbala', 'vaiseshikamsa', 'ad'];
+const DEFAULT_PRESET = 'balanced';
+const FILTER_KEYS = Object.keys(FILTER_CONTROLS);
 const FILTER_PRESETS = Object.fromEntries([
-    ['minimal', MINIMAL_FILTERS], ['pro', PRO_FILTERS]
+    ['minimal', []],
+    ['balanced', ['md', 'ad', 'charaKaraka', 'ashtakavarga', 'vimsopaka', 'shadbala', 'al', 'ul']],
+    ['complete', FILTER_KEYS]
 ].map(([mode, enabled]) => [mode, Object.freeze(Object.fromEntries(
-    Object.keys(FILTER_CONTROLS).map(key => [key, enabled.includes(key)])))]));
+    FILTER_KEYS.map(key => [key, enabled.includes(key)])))]));
 
-let committedFilters = {...FILTER_PRESETS.minimal};
+const filterModal = document.getElementById('filterModal');
+const advancedFilters = document.getElementById('advancedFilters');
+const advancedKeys = FILTER_KEYS.filter(key =>
+    advancedFilters.contains(document.getElementById(FILTER_CONTROLS[key])));
+const presetButtons = [...filterModal.querySelectorAll('[data-preset]')];
+const presetLabels = Object.fromEntries(presetButtons.map(button => [button.dataset.preset, button.textContent]));
+
+let committedFilters = {...FILTER_PRESETS[DEFAULT_PRESET]};
 let filterDraft = null;
+let filterOpener = null;
 
 function getFilterState() {
     return {...committedFilters};
 }
 
 function matchingPreset(settings) {
-    return Object.keys(FILTER_PRESETS).find(mode => Object.keys(FILTER_CONTROLS)
+    return Object.keys(FILTER_PRESETS).find(mode => FILTER_KEYS
         .every(key => settings[key] === FILTER_PRESETS[mode][key]));
 }
 
+function countSelected(settings, keys = FILTER_KEYS) {
+    return keys.filter(key => settings[key]).length;
+}
+
 function updateFilterBadge() {
-    const labels = {minimal: '极简模式已启用', pro: '专业模式已启用'};
-    const label = labels[matchingPreset(committedFilters)] || '自定义筛选';
-    const count = Object.values(committedFilters).filter(Boolean).length;
-    document.getElementById('modeBadge').textContent = `${label} · ${count} 项`;
+    const label = presetLabels[matchingPreset(committedFilters)];
+    document.getElementById('modeBadge').textContent =
+        `${label ? label + '已启用' : '自定义筛选'} · ${countSelected(committedFilters)} 项`;
 }
 
 function updateDraftPreset() {
     const mode = matchingPreset(filterDraft);
-    for (const [name, id] of [['minimal', 'presetMinimal'], ['pro', 'presetPro']]) {
-        const button = document.getElementById(id);
-        button.classList.toggle('active-preset', mode === name);
-        button.setAttribute('aria-pressed', String(mode === name));
+    for (const button of presetButtons) {
+        const active = button.dataset.preset === mode;
+        button.classList.toggle('active-preset', active);
+        button.setAttribute('aria-pressed', String(active));
     }
+    const label = presetLabels[mode] || '自定义筛选';
+    document.getElementById('filterDraftStatus').textContent =
+        `${label} · 已选 ${countSelected(filterDraft)} 项（仅计可选项）`;
+    document.getElementById('advancedFilterCount').textContent =
+        `已选 ${countSelected(filterDraft, advancedKeys)}/${advancedKeys.length} 项`;
 }
 
 function renderFilterDraft() {
@@ -112,7 +138,7 @@ function renderFilterDraft() {
 }
 
 function resetAllFilters() {
-    applyPreset('minimal');
+    applyPreset(DEFAULT_PRESET);
 }
 
 function applyPreset(mode) {
@@ -129,7 +155,7 @@ function confirmFilters() {
     updateOutputFreshness();
 }
 
-document.getElementById('filterModal').addEventListener('change', event => {
+filterModal.addEventListener('change', event => {
     if (!filterDraft) return;
     const entry = Object.entries(FILTER_CONTROLS).find(([, id]) => id === event.target.id);
     if (!entry) return;
@@ -138,7 +164,21 @@ document.getElementById('filterModal').addEventListener('change', event => {
 });
 
 document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && filterDraft) closeModal('filterModal');
+    if (!filterDraft) return;
+    if (event.key === 'Escape') {
+        event.preventDefault();
+        closeModal('filterModal');
+        return;
+    }
+    if (event.key !== 'Tab') return;
+    const items = [...filterModal.querySelectorAll('button:not(:disabled), input:not(:disabled), summary')]
+        .filter(item => item.getClientRects().length > 0);
+    const first = items[0], last = items.at(-1);
+    if (!items.includes(document.activeElement) ||
+        document.activeElement === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+    }
 });
 
 // ================================================================
