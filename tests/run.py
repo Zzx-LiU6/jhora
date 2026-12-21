@@ -23,6 +23,85 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
 
+def check_viewport(page):
+    def button(handler):
+        return page.locator(f'button[onclick="{handler}"]').first
+
+    def no_overflow():
+        return page.evaluate("""() => document.documentElement.scrollWidth <= innerWidth &&
+            [...document.querySelectorAll('.modal-overlay.open .modal-box')]
+                .every(box => box.scrollWidth <= box.clientWidth + 1)""")
+
+    layout = [no_overflow()]
+    button("mergeAndGenerate()").click()
+    generated = "D1" in page.locator("#outputText").input_value()
+    valid_input = page.locator("#pasteFull").input_value()
+
+    button("openFilterModal()").click()
+    layout.append(no_overflow())
+    page.locator("#filterModal .close-btn").click()
+    closed = not page.locator("#filterModal").is_visible()
+    button("openFilterModal()").click()
+    page.locator("#presetPro").click()
+    page.locator("#filterModal").get_by_role("button", name="确认", exact=True).click()
+    confirmed = "专业" in page.locator("#modeBadge").inner_text() and not page.locator("#filterModal").is_visible()
+
+    button("openHistoryModal()").click()
+    layout.append(no_overflow())
+    page.locator(".history-open").first.click()
+    snapshot = page.locator("#snapshotNotice").is_visible() and not page.locator("#historyModal").is_visible()
+
+    page.locator("#pasteFull").fill("无效输入")
+    button("mergeAndGenerate()").click()
+    rejected = "框1" in page.locator("#toast").inner_text() and page.locator("#snapshotNotice").is_visible()
+    page.locator("#pasteFull").fill(valid_input)
+    button("mergeAndGenerate()").click()
+    recovered = "D1" in page.locator("#outputText").input_value() and not page.locator("#snapshotNotice").is_visible()
+    layout.append(no_overflow())
+    detail = dict(width=page.viewport_size["width"], noHorizontalOverflow=layout, generated=generated,
+                  closed=closed, confirmed=confirmed, snapshot=snapshot, rejected=rejected, recovered=recovered)
+    return {"status": "PASS" if all(layout) and all([generated, closed, confirmed, snapshot, rejected, recovered])
+            else "FAIL", "detail": detail}
+
+
+def check_shared_profile(page, browser, server_url):
+    history = page.locator('button[onclick="openHistoryModal()"]')
+    with browser.new_context() as isolated:
+        separate = isolated.new_page()
+        separate.goto(server_url + "/index.html")
+        empty = separate.evaluate("localStorage.getItem('jhoraHistory') === null")
+
+    second = page.context.new_page()
+    second.goto(server_url + "/index.html")
+    second.locator('button[onclick="openHistoryModal()"]').click()
+    preview = second.locator("#historyList .preview").first
+    expected = page.locator("#outputText").input_value()
+    shared = preview.text_content() == expected[:80] + ("…" if len(expected) > 80 else "")
+    second.once("dialog", lambda dialog: dialog.accept())
+    second.locator(".history-clear-all").click()
+    history.click()
+    cleared = (page.evaluate("localStorage.getItem('jhoraHistory') === null") and
+               page.locator(".history-open").count() == 0)
+    return {"status": "PASS" if shared and empty and cleared else "FAIL",
+            "detail": dict(shared=shared, isolated=empty, cleared=cleared)}
+
+
+def check_date_timezones(page, invoke, case_id, prepare, browser):
+    results = [page.evaluate(invoke, case_id)]
+    for zone in ("Pacific/Honolulu", "Asia/Kathmandu"):
+        with browser.new_context(timezone_id=zone) as context:
+            results.append(prepare(context).evaluate(invoke, case_id))
+    identical = all(row["runs"] == results[0]["runs"] for row in results)
+    evidence = [{"zone": row["zone"], "conflict": row["conflict"], "runs": [
+        {key: run[key] for key in ("ordered", "dateOnly", "parent")} for run in row["runs"]
+    ]} for row in results]
+    verified = len({row["zone"] for row in results}) == 3 and all(
+        row["conflict"] and all(all(run.values()) for run in row["runs"]) for row in evidence
+    )
+    return {"status": "PASS" if verified and identical else "FAIL",
+            "detail": {"identical": identical, "zones": evidence}}
+
+
 def read_fixtures():
     manifest = (FIXTURES / "README.md").read_text(encoding="utf-8")
     rows = re.findall(r"^\| `(gpt-[^/]+/[^ `]+)` [^\n]*?\| `([a-f0-9]{64})`", manifest, re.M)
@@ -65,24 +144,45 @@ def run_browser(server_url, fixtures):
         for row in catalog:
             case_id = row["id"]
             try:
-                with browser.new_context(accept_downloads=True) as context:
+                options = {"accept_downloads": True, "timezone_id": "UTC"}
+                if case_id.startswith("R5-VIEWPORT-"):
+                    width = int(case_id.rsplit("-", 1)[1])
+                    options["viewport"] = {"width": width, "height": 850 if width >= 1000 else 680}
+                    options["has_touch"] = width < 1000
+                    options["is_mobile"] = width < 1000
+                if case_id == "R5-COPY-CLIPBOARD":
+                    options["permissions"] = ["clipboard-read", "clipboard-write"]
+                with browser.new_context(**options) as context:
                     page = prepare(context)
+                    errors = []
+                    page.on("pageerror", lambda error: errors.append(str(error)))
                     invoke = "(id) => regressionCases.find(test => test.id === id).run()"
-                    if case_id in {"EXPORT", "R4-EXPORT-EXACT"}:
+                    if case_id in {"EXPORT", "R4-EXPORT-EXACT", "R5-EXPORT-STALE"}:
                         from playwright.sync_api import TimeoutError as PlaywrightTimeout
                         try:
                             with page.expect_download(timeout=4000) as pending:
                                 expected = page.evaluate(invoke, case_id)
                             saved = pending.value.path().read_bytes()
-                            result = {"status": "PASS" if saved == expected.encode("utf-8") else "FAIL",
+                            wanted = expected.encode("utf-8") if isinstance(expected, str) else None
+                            result = {"status": "PASS" if saved == wanted else "FAIL",
                                       "detail": {"downloadBytes": len(saved),
-                                                 "expectedBytes": len(expected.encode("utf-8"))}}
+                                                 "expectedBytes": len(wanted) if wanted is not None else None}}
                         except PlaywrightTimeout:
                             result = {"status": "BLOCKED", "detail": "Chromium did not emit a download event."}
+                    elif case_id == "R5-DATE-TIMEZONES":
+                        result = check_date_timezones(page, invoke, case_id, prepare, browser)
+                    elif case_id.startswith("R5-VIEWPORT-"):
+                        page.evaluate(invoke, case_id)
+                        result = check_viewport(page)
+                    elif case_id == "SHARED-PROFILE":
+                        page.evaluate(invoke, case_id)
+                        result = check_shared_profile(page, browser, server_url)
                     else:
                         result = page.evaluate(invoke, case_id)
                     if not isinstance(result, dict) or result.get("status") not in STATES:
                         raise ValueError("Invalid result from case.")
+                    if errors:
+                        result = {"status": "FAIL", "detail": {"uncaught": errors, "case": result["detail"]}}
             except Exception as error:
                 # A harness error or missing UI locator needs diagnosis before attributing a product defect.
                 result = {"status": "BLOCKED", "detail": f"{type(error).__name__}: {error}"}
@@ -100,10 +200,6 @@ def remaining_cases():
          "当前 JHora 样本为 ISO 日期，其他日期格式范围未确认。", "NOT COVERED"),
         ("PHYSICAL-MOBILE", "R-02 P2-05", "真实 iOS Safari / Android WebView 剪贴板、下载与延迟弹窗",
          "此次运行仅使用云端 Chromium，未接入实际设备。", "BLOCKED"),
-        ("SNAPSHOT-STALE", "R-03 C11", "历史快照之外，编辑输入后旧生成结果的时效提示",
-         "已测历史恢复与标识，尚无普通生成结果时效提示规则。", "NOT COVERED"),
-        ("SHARED-PROFILE", "R-04", "多人共享设备或浏览器配置的隐私边界",
-         "独立上下文已测历史保存；共享配置访问条件未实测。", "NOT COVERED"),
     ]
     return [dict(id=i, links=links, source="待补样本或环境", operation=operation,
                  expected="待获得可靠验收条件再运行", detail=detail, status=status)
