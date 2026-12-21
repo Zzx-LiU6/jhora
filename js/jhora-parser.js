@@ -355,7 +355,13 @@ window.JhoraParser = {
                 fail(`行运记录的 House 列须为第1至12宫：${planet}（${houseCell.trim() || '空'}）`);
                 continue;
             }
-            result[displayName] = {house: house[1].slice(0, -2), good: Boolean(house[2])};
+            const reading = {house: house[1].slice(0, -2), good: Boolean(house[2])};
+            const previous = result[displayName];
+            if (previous && (previous.house !== reading.house || previous.good !== reading.good)) {
+                fail(`行运记录的 House 列存在冲突：${planet}`);
+                continue;
+            }
+            result[displayName] = reading;
         }
 
         return result;
@@ -401,6 +407,8 @@ window.JhoraParser = {
             chart.lines = this.filterBodyList(lines, filters);
             requireBodies(chart.lines, box, type);
         }
+        const misplaced = charts.find(chart => chart.source === 'full' && chart.type !== 'D1');
+        if (misplaced) throw new Error(`框1仅接受完整全盘或 D1，请将 ${misplaced.type} 经度表粘贴到框2`);
         const order = type => {
             const index = DIVISION_ORDER.indexOf(type);
             return index < 0 ? DIVISION_ORDER.length : index;

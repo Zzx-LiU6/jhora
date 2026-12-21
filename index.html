@@ -14,14 +14,15 @@
             <div class="header-actions">
                 <button class="btn btn-gold-outline" onclick="openTutorialModal()">📘 教程</button>
                 <button class="btn btn-gold-outline" onclick="openGlossaryModal()">🔍 星体说明</button>
-                <button class="btn btn-gold-outline" onclick="window.open('https://jhora-prompt.pages.dev', '_blank')">✨ 去提问助手</button>
+                <button class="btn btn-gold-outline" onclick="openPromptSite()">✨ 去提问助手</button>
+                <a class="header-fallback" id="headerFallback" target="_blank" rel="noopener noreferrer" hidden>手动打开提问助手</a>
             </div>
         </header>
 
         <div class="paste-grid">
             <div class="paste-box">
                 <div class="label">📋 完整全盘计算文本</div>
-                <div class="step-hint">Edit → Copy complete calculations<br />提取出生信息、星体列表与补充数据，丢弃网格</div>
+                <div class="step-hint">Edit → Copy complete calculations<br />也可粘贴独立 D1 经度表；完整全盘可提取出生信息、补充数据和大运</div>
                 <textarea id="pasteFull" placeholder="粘贴完整全盘文本…"></textarea>
                 <div class="paste-actions">
                     <button class="btn btn-primary btn-sm" onclick="cleanSingle('full')">清洗本段</button>
@@ -44,7 +45,7 @@
             </div>
             <div class="paste-box">
                 <div class="label">⏳ Vimsottari 大运/小运</div>
-                <div class="step-hint">Dasas 菜单逐层复制，多次追加粘贴，自动合并去重</div>
+                <div class="step-hint">Dasas 菜单逐层复制，可追加 MD、AD、PD；保留周期及父级归属</div>
                 <textarea id="pasteDasha" placeholder="粘贴大运时间线（可多次追加）…"></textarea>
                 <div class="paste-actions">
                     <button class="btn btn-primary btn-sm" onclick="cleanSingle('dasha')">清洗本段</button>
@@ -89,11 +90,14 @@
 
         <div class="output-area">
             <p class="snapshot-notice" id="snapshotNotice" role="status" hidden>历史快照 · 如需重新筛选，请使用原始 JHora 数据重新清洗。</p>
+            <p class="snapshot-notice" id="staleNotice" role="status" hidden>当前结果可能已过期。输入或设置已变更，请重新清洗。</p>
+            <p class="external-fallback"><a id="externalFallback" target="_blank" rel="noopener noreferrer" hidden>手动打开目标网站</a></p>
             <textarea id="outputText" readonly placeholder="标准化星盘文本将在此显示…"></textarea>
         </div>
 
         <div class="footer">
-            <strong>📄 重要说明：</strong> 单段清洗结果显示在输出区，输入框保留原始文本。重复分盘会阻止清洗。本工具不解析网格图形。
+            <strong>📄 重要说明：</strong> 单段清洗结果显示在输出区，输入框保留原始文本。重复分盘会阻止清洗。本工具不解析网格图形。<br />
+            星盘文本在浏览器内处理。合并结果可在本地历史保留最多20条，可在「历史」中清空。前往外部网站时，文本由你自行粘贴。
         </div>
     </div>
 
@@ -130,7 +134,7 @@
                     <div class="highlight-box" style="border-left-color:#d4a0a0;">
                         AI 无法识别星盘网格图和 PDF 截图。<br />
                         <strong>务必使用</strong> <span class="inline-code">右键 → Copy to clipboard</span> 复制带度数的文本列表（即粘贴框2）。<br />
-                        本工具 <strong>不支持、不解析</strong> 任何表格/图片。
+                        请粘贴 JHora 导出的文本表格。网格图、PDF 和图片不属于输入格式。
                     </div>
                 </div>
                 <div style="margin-top:8px;padding:8px 12px;background:#1a232f;border-radius:6px;font-size:13px;color:#c8ccd4;">
@@ -285,7 +289,8 @@
         <div class="modal-box" style="max-width:520px;">
             <button class="close-btn" onclick="closeModal('aiModal')">✕</button>
             <h3>🤖 选择 AI 平台</h3>
-            <div class="sub">文本已复制，点击平台直达官网，粘贴即可解读</div>
+            <div class="sub" id="aiCopyNotice">文本已复制，点击平台直达官网，粘贴即可解读</div>
+            <p class="external-fallback"><a id="aiFallback" target="_blank" rel="noopener noreferrer" hidden>手动打开目标网站</a></p>
             <div class="modal-platforms">
                 <button class="btn" onclick="openAI('chatgpt')">ChatGPT</button>
                 <button class="btn" onclick="openAI('deepseek')">DeepSeek</button>
@@ -369,7 +374,7 @@
     </div>
 
     <!-- ===== Toast ===== -->
-    <div class="toast" id="toast"></div>
+    <div class="toast" id="toast" role="status"></div>
 
     <!-- 先加载解析引擎，再加载 UI -->
     <script src="js/vimsottari.js"></script>

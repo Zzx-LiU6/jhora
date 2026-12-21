@@ -26,6 +26,7 @@ function clearPaste(type) {
     const el = getPasteEl(type);
     if (el) {
         el.value = '';
+        updateOutputFreshness();
         showToast('已清空');
     }
 }
@@ -125,6 +126,7 @@ function confirmFilters() {
     committedFilters = {...filterDraft};
     closeModal('filterModal');
     updateFilterBadge();
+    updateOutputFreshness();
 }
 
 document.getElementById('filterModal').addEventListener('change', event => {
@@ -142,11 +144,61 @@ document.addEventListener('keydown', event => {
 // ================================================================
 // ===== 清洗与输出 =====
 // ================================================================
-let activeHistorySnapshot = null;
+const INPUT_TYPES = ['full', 'divisional', 'dasha', 'transit'];
+const DASHA_FILTERS = ['md', 'ad', 'pratyantardasa'];
+const SUPPLEMENT_FILTERS = ['charaKaraka', 'ashtakavarga', 'vimsopaka', 'shadbala', 'vaiseshikamsa'];
+let displayedResult = null;
 
-function getDisplayedResult() {
-    return activeHistorySnapshot ?? document.getElementById('outputText').value;
+function readCleaningInputs() {
+    return Object.fromEntries(INPUT_TYPES.map(type => [type, getPasteEl(type).value.trim()]));
 }
+
+function readBirthSettings() {
+    return {
+        keepFullBirth: document.getElementById('fKeepFullBirth').checked,
+        gender: document.querySelector('input[name="gender"]:checked')?.value
+    };
+}
+
+function outputSignature(only, inputs, filters, birth) {
+    const {full, divisional, dasha} = inputs;
+    const usesFull = !only || only === 'full';
+    const usesDivisional = !only || only === 'divisional';
+    const usesDasha = !only || only === 'full' || only === 'dasha';
+    const embedded = usesDasha && full && window.JhoraParser.extractDashaFromFull(full);
+    const relevantInputs = only ? [inputs[only]] : Object.values(inputs);
+    // 大运预览只依赖框1的大运段。全盘预览的大运也受框3优先级及冲突校验影响。
+    if (only === 'full') relevantInputs.push(dasha);
+    if (only === 'dasha') relevantInputs.push(embedded);
+
+    const settings = Object.entries(filters).filter(([key]) => {
+        if (DASHA_FILTERS.includes(key)) return usesDasha && (dasha || embedded);
+        if (SUPPLEMENT_FILTERS.includes(key)) return usesFull && full;
+        return (usesFull && full) || (usesDivisional && divisional);
+    });
+    return JSON.stringify([relevantInputs, settings, usesFull ? [birth.gender, Boolean(full && birth.keepFullBirth)] : null]);
+}
+
+function displayResult(text = '', provenance = null) {
+    displayedResult = text ? {text, provenance} : null;
+    document.getElementById('outputText').value = text;
+    document.getElementById('snapshotNotice').hidden = !text || provenance !== null;
+    document.getElementById('staleNotice').hidden = true;
+}
+
+function updateOutputFreshness() {
+    const provenance = displayedResult?.provenance;
+    const stale = Boolean(provenance && provenance.signature !== outputSignature(
+        provenance.only, readCleaningInputs(), getFilterState(), readBirthSettings()
+    ));
+    document.getElementById('staleNotice').hidden = !stale;
+    return stale;
+}
+
+for (const type of INPUT_TYPES) getPasteEl(type).addEventListener('input', updateOutputFreshness);
+document.getElementById('fKeepFullBirth').addEventListener('change', updateOutputFreshness);
+document.querySelectorAll('input[name="gender"]').forEach(radio =>
+    radio.addEventListener('change', updateOutputFreshness));
 
 function cleanSingle(type) {
     generateOutput(type);
@@ -157,28 +209,22 @@ function mergeAndGenerate() {
 }
 
 function generateOutput(only = null) {
-    const output = document.getElementById('outputText');
-    const snapshot = document.getElementById('snapshotNotice');
-    // 失败时仅可保留明确标识的历史快照。旧清洗成品不能充作本次结果。
-    if (activeHistorySnapshot === null) output.value = '';
+    // 失败时仅可保留明确标识的历史快照。
+    if (displayedResult?.provenance) displayResult();
 
-    const inputs = {};
-    for (const type of ['full', 'divisional', 'dasha', 'transit']) {
-        inputs[type] = getPasteEl(type).value.trim();
-    }
+    const inputs = readCleaningInputs();
     const filters = getFilterState();
-    const keepFullBirth = document.getElementById('fKeepFullBirth').checked;
+    const birth = readBirthSettings();
     try {
-        const gender = document.querySelector('input[name="gender"]:checked')?.value;
-        const {text: result, warning} = window.JhoraParser.buildOutput(inputs, filters, keepFullBirth, only, gender);
+        const {text: result, warning} = window.JhoraParser.buildOutput(
+            inputs, filters, birth.keepFullBirth, only, birth.gender
+        );
 
         if (!result) {
             showToast('⚠️ ' + warning);
             return;
         }
-        output.value = result;
-        activeHistorySnapshot = null;
-        snapshot.hidden = true;
+        displayResult(result, {only, signature: outputSignature(only, inputs, filters, birth)});
         const storageError = only ? '' : saveHistory(result);
         if (storageError) {
             showToast('⚠️ 清洗成功，历史保存失败：' + storageError + (warning ? '。' + warning : ''));
@@ -197,21 +243,28 @@ function generateOutput(only = null) {
 // ===== 导出 TXT =====
 // ================================================================
 function exportTxt() {
-    const content = getDisplayedResult();
-    if (!content.trim()) {
+    const content = displayedResult?.text;
+    if (!content) {
         showToast('⚠️ 输出区为空，请先生成文本');
         return;
     }
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
+    const stale = updateOutputFreshness();
     const a = document.createElement('a');
-    a.href = url;
-    a.download = `jhora-星盘数据-${new Date().toISOString().slice(0,10)}.txt`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    showToast('⬇️ 已导出 TXT 文件');
+    let url;
+    try {
+        const blob = new Blob([content], {type: 'text/plain;charset=utf-8'});
+        url = URL.createObjectURL(blob);
+        a.href = url;
+        a.download = `jhora-星盘数据-${new Date().toISOString().slice(0, 10)}.txt`;
+        document.body.append(a);
+        a.click();
+        showToast(stale ? '⬇️ 已请求下载可能过期的结果' : '⬇️ 已请求下载 TXT 文件');
+    } catch {
+        showToast('⚠️ 无法发起 TXT 下载，请手动复制输出文本');
+    } finally {
+        a.remove();
+        if (url) setTimeout(() => URL.revokeObjectURL(url), 0);
+    }
 }
 
 // ================================================================
@@ -323,9 +376,7 @@ function openHistoryModal() {
 }
 
 function loadHistory(item) {
-    activeHistorySnapshot = item.content;
-    document.getElementById('outputText').value = item.content;
-    document.getElementById('snapshotNotice').hidden = false;
+    displayResult(item.content);
     closeModal('historyModal');
     showToast('✅ 已打开历史快照');
 }
@@ -357,44 +408,115 @@ function clearAllHistory() {
 // ================================================================
 // ===== 复制 & AI 跳转 =====
 // ================================================================
-let copiedText = '';
+const PROMPT_URL = 'https://jhora-prompt.pages.dev';
+const AI_URLS = new Map([
+    ['chatgpt', 'https://chat.openai.com/'],
+    ['deepseek', 'https://chat.deepseek.com/'],
+    ['gemini', 'https://gemini.google.com/'],
+    ['claude', 'https://claude.ai/']
+]);
 
-function copyAndShowModal() {
+async function copyText(content) {
+    try {
+        if (typeof navigator.clipboard?.writeText === 'function') {
+            await navigator.clipboard.writeText(content);
+            return true;
+        }
+    } catch {
+        // 浏览器不可用或拒绝时，尝试旧复制接口。
+    }
+    if (typeof document.execCommand !== 'function') return false;
+    const previousFocus = document.activeElement;
+    const field = document.createElement('textarea');
+    field.value = content;
+    field.readOnly = true;
+    field.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+    let exact = field.value === content;
+    // textarea 会规范化 CRLF。旧快照通过 copy 事件提供保存的原始字符串。
+    field.addEventListener('copy', event => {
+        if (!event.clipboardData) return;
+        event.clipboardData.setData('text/plain', content);
+        event.preventDefault();
+        exact = true;
+    });
+    document.body.append(field);
+    try {
+        field.select();
+        return document.execCommand('copy') === true && exact;
+    } catch {
+        return false;
+    } finally {
+        field.remove();
+        previousFocus?.focus({preventScroll: true});
+    }
+}
+
+function selectDisplayedText(result) {
+    if (displayedResult !== result) return;
+    closeModal('aiModal');
     const output = document.getElementById('outputText');
-    const content = getDisplayedResult();
-    if (!content.trim()) {
+    output.focus();
+    output.select();
+}
+
+async function copyAndShowModal() {
+    const result = displayedResult;
+    if (!result) {
         showToast('⚠️ 输出区为空，请先生成文本');
         return;
     }
-    copiedText = content;
-    navigator.clipboard.writeText(copiedText).then(() => {
-        showToast('📋 已复制');
+    const copied = await copyText(result.text);
+    if (!copied) {
+        selectDisplayedText(result);
+        showToast('⚠️ 复制失败，请手动选择并复制输出文本');
+        return;
+    }
+    const stale = displayedResult === result && updateOutputFreshness();
+    showToast(stale ? '📋 已复制可能过期的结果' : '📋 已复制');
+    if (displayedResult === result) {
+        document.getElementById('aiCopyNotice').textContent = stale ?
+            '已复制可能过期的结果。如需最新数据，请重新清洗。' : '文本已复制，点击平台直达官网，粘贴即可解读';
+        document.getElementById('aiFallback').hidden = true;
         document.getElementById('aiModal').classList.add('open');
-    }).catch(() => {
-        output.select();
-        document.execCommand('copy');
-        showToast('📋 已复制');
-        document.getElementById('aiModal').classList.add('open');
-    });
+    }
+}
+
+function requestExternalOpen(url) {
+    let tab;
+    try {
+        // 先打开空白页以检测拦截，再切断 opener 并导航到固定地址。
+        tab = window.open('about:blank', '_blank');
+        if (!tab || tab.closed) return false;
+        tab.opener = null;
+        tab.location.replace(url);
+        return true;
+    } catch {
+        try { tab?.close(); } catch { /* 浏览器可能禁止控制新窗口。 */ }
+        return false;
+    }
+}
+
+function showExternalFallback(url, opened, linkId) {
+    const inModal = document.getElementById('aiModal').classList.contains('open');
+    const link = document.getElementById(linkId || (inModal ? 'aiFallback' : 'externalFallback'));
+    link.href = url;
+    link.hidden = opened;
+    return opened ? '已请求打开新页面，请在新标签页查看' : '跳转失败，请使用手动打开链接';
 }
 
 function openAI(platform) {
-    const urls = {
-        chatgpt: 'https://chat.openai.com/',
-        deepseek: 'https://chat.deepseek.com/',
-        gemini: 'https://gemini.google.com/',
-        claude: 'https://claude.ai/'
-    };
-    if (urls[platform]) {
-        window.open(urls[platform], '_blank');
-        showToast('🔗 已打开 ' + platform.charAt(0).toUpperCase() + platform.slice(1));
-    }
+    const url = AI_URLS.get(platform);
+    if (url) showToast(showExternalFallback(url, requestExternalOpen(url)));
+}
+
+function openPromptSite() {
+    showToast(showExternalFallback(PROMPT_URL, requestExternalOpen(PROMPT_URL), 'headerFallback'));
 }
 
 // ================================================================
 // ===== 专业话术生成器 =====
 // ================================================================
-function generatePrompt() {
+async function generatePrompt() {
     const checks = {
         all: document.getElementById('promptAll').checked,
         career: document.getElementById('promptCareer').checked,
@@ -437,20 +559,11 @@ function generatePrompt() {
     prompt += `- 对于关键的时间节点，请明确说明潜在的机遇和风险。\n\n`;
     prompt += `【星盘数据】\n（请在此处粘贴您从工具输出的标准化星盘文本）`;
 
-    navigator.clipboard.writeText(prompt).then(() => {
-        showToast('📝 专业话术已复制，请粘贴到AI并替换【星盘数据】部分');
-    }).catch(() => {
-        const ta = document.createElement('textarea');
-        ta.value = prompt;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        ta.remove();
-        showToast('📝 专业话术已复制，请粘贴到AI并替换【星盘数据】部分');
-    });
+    const copied = await copyText(prompt);
+    showToast(copied ? '📝 专业话术已复制，请粘贴到AI并替换【星盘数据】部分' : '⚠️ 专业话术复制失败，请检查剪贴板权限后重试');
 }
 
-function copyDefaultPrompt() {
+async function copyDefaultPrompt() {
     const prompt = `【角色设定】\n你是一位精通印度占星（Jyotish）的资深占星师，擅长 Parashara 和 Jaimini 体系。\n\n` +
         `【任务】\n请基于以下标准化印占星盘数据，进行深度专业解读。\n\n` +
         `【解读重点】\n` +
@@ -465,17 +578,8 @@ function copyDefaultPrompt() {
         `- 对于关键时间节点明确说明机遇和风险。\n\n` +
         `【星盘数据】\n（请在此处粘贴您从工具输出的标准化星盘文本）`;
 
-    navigator.clipboard.writeText(prompt).then(() => {
-        showToast('📝 默认话术已复制，请粘贴到AI并替换【星盘数据】部分');
-    }).catch(() => {
-        const ta = document.createElement('textarea');
-        ta.value = prompt;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        ta.remove();
-        showToast('📝 默认话术已复制，请粘贴到AI并替换【星盘数据】部分');
-    });
+    const copied = await copyText(prompt);
+    showToast(copied ? '📝 默认话术已复制，请粘贴到AI并替换【星盘数据】部分' : '⚠️ 默认话术复制失败，请检查剪贴板权限后重试');
 }
 
 // ================================================================
@@ -491,35 +595,22 @@ document.addEventListener('keydown', function(e) {
 // ================================================================
 // ===== 跳转到提问助手（带数据复制） =====
 // ================================================================
-function goToPrompt() {
-    const output = document.getElementById('outputText');
-    const data = output.value.trim();
-
-    if (!data) {
+async function goToPrompt() {
+    const result = displayedResult;
+    if (!result) {
         showToast('⚠️ 输出区为空，请先生成星盘数据');
         return;
     }
 
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(data)
-            .then(() => {
-                showToast('✅ 数据已复制，请到提问助手 Ctrl+V 粘贴');
-                setTimeout(() => {
-                    window.open('https://jhora-prompt.pages.dev', '_blank');
-                }, 300);
-            })
-            .catch(() => {
-                showToast('📋 请手动复制数据（Ctrl+C）');
-                setTimeout(() => {
-                    window.open('https://jhora-prompt.pages.dev', '_blank');
-                }, 300);
-            });
-    } else {
-        showToast('📋 请手动复制数据（Ctrl+C）');
-        setTimeout(() => {
-            window.open('https://jhora-prompt.pages.dev', '_blank');
-        }, 300);
-    }
+    // 两项操作在用户点击的同一调用栈发起，打开页面无需等待剪贴板。
+    const pendingCopy = copyText(result.text);
+    const opened = requestExternalOpen(PROMPT_URL);
+    const copied = await pendingCopy;
+    if (!copied) selectDisplayedText(result);
+    const stale = displayedResult === result && updateOutputFreshness();
+    const copyNotice = copied ? (stale ? '已复制可能过期的结果' : '数据已复制，请自行粘贴') :
+        '复制失败，请手动复制输出文本';
+    showToast(copyNotice + '。' + showExternalFallback(PROMPT_URL, opened));
 }
 
 // ================================================================

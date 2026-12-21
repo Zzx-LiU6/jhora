@@ -1308,5 +1308,304 @@
             return check(closed && !el('fAL').checked && !getFilterState().al,
                 {closed, reopenedAL: el('fAL').checked});
         });
+    const setClipboard = value => Object.defineProperty(navigator, 'clipboard', {value, configurable: true});
+    const settleAction = () => new Promise(resolve => setTimeout(resolve, 0));
+    const isStale = () => !el('staleNotice').hidden;
+    const promptUrl = 'https://jhora-prompt.pages.dev';
+
+    test('R5-COPY-CLIPBOARD', 'P2-05 C04', 'GPT-4o D1；Chromium 剪贴板权限及真实 Clipboard API',
+        '合并后点击复制成品，再单段预览并复制；读回剪贴板',
+        '精确复制普通结果和预览，不降级，不修改原文或新增历史', async () => {
+            const merged = put({full: A});
+            let fallback = 0;
+            document.execCommand = () => { fallback++; return false; };
+            await copyAndShowModal();
+            const modal = el('aiModal').classList.contains('open');
+            const mergedCopy = await navigator.clipboard.readText();
+            handler("closeModal('aiModal')");
+            clean('full');
+            const preview = el('outputText').value;
+            await copyAndShowModal();
+            const previewCopy = await navigator.clipboard.readText();
+            const unchanged = el('pasteFull').value === A && history().length === 1;
+            return check(modal && mergedCopy === merged && previewCopy === preview &&
+                !fallback && unchanged && merged !== preview,
+                {modal, mergedExact: mergedCopy === merged, previewExact: previewCopy === preview, fallback, unchanged});
+        });
+
+    test('R5-COPY-FALLBACK', 'P2-05 C11', '本地快照，含 CRLF 和首尾空格；模拟旧复制接口',
+        '分别移除 Clipboard API、同步抛错、模拟权限拒绝；检查 copy 事件数据',
+        '三种情况下可靠降级，保持精确字符、输出与历史，无假成功', async () => {
+            const content = '  保存的正文\r\n\r\n末行  \r\n';
+            localStorage.setItem('jhoraHistory', JSON.stringify([{content}]));
+            handler('openHistoryModal()');
+            click('#historyList .history-item');
+            const display = el('outputText').value;
+            const captured = [];
+            document.execCommand = command => {
+                const clipboardData = new DataTransfer();
+                const event = new ClipboardEvent('copy', {clipboardData, cancelable: true});
+                document.activeElement.dispatchEvent(event);
+                captured.push([command, clipboardData.getData('text/plain'), event.defaultPrevented]);
+                return true;
+            };
+            const passed = [];
+            for (const clipboard of [undefined, {writeText() { throw new Error('模拟同步错误'); }},
+                {writeText: async () => { throw new DOMException('模拟拒绝', 'NotAllowedError'); }}]) {
+                setClipboard(clipboard);
+                await copyAndShowModal();
+                passed.push(el('aiModal').classList.contains('open') && /已复制/.test(notice()));
+                closeModal('aiModal');
+            }
+            const exact = captured.length === 3 && captured.every(([op, text, handled]) =>
+                op === 'copy' && text === content && handled);
+            const unchanged = el('outputText').value === display && history().length === 1 &&
+                history()[0].content === content && !el('snapshotNotice').hidden;
+            return check(passed.every(Boolean) && exact && unchanged, {passed, exact, unchanged});
+        });
+
+    test('R5-COPY-MANUAL', 'P2-05', 'GPT-4o D1；模拟剪贴板和旧接口不可用或抛错',
+        '复制后检查选区、提示及输入/输出/历史',
+        '失败不提示成功，原输出可直接手动复制，无状态变更', async () => {
+            const wanted = put({full: A});
+            const previousHistory = localStorage.getItem('jhoraHistory');
+            const previousFilters = getFilterState();
+            setClipboard(undefined);
+            const outcomes = [];
+            const output = el('outputText');
+            for (const fallback of [undefined, () => { throw new Error('模拟旧接口错误'); }]) {
+                document.execCommand = fallback;
+                handler('copyAndShowModal()');
+                await settleAction();
+                outcomes.push(!el('aiModal').classList.contains('open') && /复制失败.*手动/.test(notice()) &&
+                    document.activeElement === output && output.selectionStart === 0 &&
+                    output.selectionEnd === wanted.length && output.value === wanted);
+            }
+            const preserved = el('pasteFull').value === A && previousHistory === localStorage.getItem('jhoraHistory') &&
+                JSON.stringify(previousFilters) === JSON.stringify(getFilterState());
+            return check(outcomes.every(Boolean) && preserved, {outcomes, preserved});
+        });
+
+    test('R5-PROMPT-OUTCOMES', 'P2-05 R-02 C11', '本地快照；模拟剪贴板及窗口句柄',
+        '分别验证复制成功/失败与跳转成功/失败组合，同时包含 null 和抛错',
+        '两项结果独立，点击同栈发起跳转，地址固定且隔离 opener；失败提供手动链接', async () => {
+            const content = '  快照正文\r\n第二行  \r\n';
+            localStorage.setItem('jhoraHistory', JSON.stringify([{content}]));
+            handler('openHistoryModal()');
+            click('#historyList .history-item');
+            const output = el('outputText').value;
+            const snapshots = localStorage.getItem('jhoraHistory');
+            document.execCommand = () => false;
+            const results = [];
+            for (const [success, popup] of [[true, 'success'], [true, 'null'], [false, 'success'], [false, 'throw']]) {
+                let allowCopy;
+                let written;
+                const calls = [];
+                setClipboard({writeText: value => {
+                    written = value;
+                    return new Promise((resolve, reject) => {
+                        allowCopy = () => success ? resolve() : reject(new Error('模拟拒绝'));
+                    });
+                }});
+                const tab = {opener: window, closed: false, location: {replace: url => {
+                    calls.push(['navigate', url, tab.opener === null]);
+                }}};
+                window.open = (url, target) => {
+                    calls.push(['open', url, target]);
+                    if (popup === 'throw') throw new Error('模拟禁止');
+                    return popup === 'null' ? null : tab;
+                };
+                handler('goToPrompt()');
+                const synchronous = calls[0]?.join('|') === 'open|about:blank|_blank';
+                allowCopy?.();
+                await settleAction();
+                const message = notice();
+                const link = el('externalFallback');
+                const opened = popup === 'success';
+                const correct = synchronous && written === content &&
+                    (success ? /数据已复制/.test(message) : /复制失败/.test(message)) &&
+                    (opened ? calls[1]?.join('|') === 'navigate|' + promptUrl + '|true' &&
+                        /已请求打开/.test(message) && link.hidden :
+                        calls.length === 1 && /跳转失败/.test(message) && !link.hidden && link.href === new URL(promptUrl).href) &&
+                    !/已打开/.test(message);
+                results.push({success, popup, synchronous, message, correct});
+            }
+            const preserved = el('outputText').value === output && !el('snapshotNotice').hidden &&
+                snapshots === localStorage.getItem('jhoraHistory');
+            return check(results.every(row => row.correct) && preserved, {results, preserved});
+        });
+
+    test('R5-EXTERNAL-ENTRIES', 'P2-05 R-02', '页首与 AI 弹窗；模拟窗口抛错及不可用窗口',
+        '通过页首和 AI 按钮分别打开助手和 Gemini',
+        '只访问固定地址，跳转失败时从当前区域提供手动链接，页首不复制', async () => {
+            let writes = 0;
+            setClipboard({writeText: async () => { writes++; }});
+            window.open = () => { throw new Error('模拟禁止'); };
+            handler('openPromptSite()');
+            const top = !el('headerFallback').hidden && el('headerFallback').href === new URL(promptUrl).href &&
+                /跳转失败/.test(notice()) && writes === 0;
+            put({full: A});
+            await copyAndShowModal();
+            window.open = () => ({closed: true});
+            handler("openAI('gemini')");
+            const modal = !el('aiFallback').hidden && el('aiFallback').href === 'https://gemini.google.com/' &&
+                /跳转失败/.test(notice()) && writes === 1 && history().length === 1;
+            return check(top && modal, {top, modal, writes});
+        });
+
+    test('SNAPSHOT-STALE', 'R-03 C11 C12', 'GPT-4o / GPT-5 D1 及全盘',
+        '编辑输入、取消草稿、确认筛选、修改性别/Panchang、重清洗、故意失败及查看快照',
+        '仅相关输入或已确认设置标记过期；旧结果可见，重清洗清除标记；按 R1 处理失败', () => {
+            const original = put({full: full});
+            const initial = Boolean(original) && !isStale();
+            inputs({full: B});
+            const edited = isStale() && el('outputText').value === original && history().length === 1;
+            inputs({full});
+            const restored = !isStale();
+            handler('openFilterModal()');
+            checked('fAL', true);
+            const draft = !isStale();
+            filterEnd('取消');
+            const cancelled = !isStale();
+            filter({fAL: true});
+            const confirmed = isStale();
+            const regenerated = /\nAL\s/.test(generate()) && !isStale();
+            click('input[name="gender"][value="male"]');
+            const gender = isStale() && /Gender: Male/.test(generate()) && !isStale();
+            el('fKeepFullBirth').click();
+            const panchang = isStale() && /Tithi:/.test(generate()) && !isStale();
+            const count = history().length;
+            inputs({full: '无效输入'});
+            const failed = !generate() && !isStale() && history().length === count;
+            handler('openHistoryModal()');
+            click('#historyList .history-item');
+            inputs({full: B});
+            const snapshot = !isStale() && !el('snapshotNotice').hidden && el('outputText').value.length > 0;
+            const clearedSnapshot = generate() && !isStale() && el('snapshotNotice').hidden;
+            const states = [initial, edited, restored, draft, cancelled, confirmed, regenerated,
+                gender, panchang, failed, snapshot, Boolean(clearedSnapshot)];
+            return check(states.every(Boolean), {initial, edited, restored, draft, cancelled, confirmed,
+                regenerated, gender, panchang, failed, snapshot, clearedSnapshot: Boolean(clearedSnapshot)});
+        });
+
+    test('R5-STALE-PREVIEW', 'R-03 C03', 'GPT-4o Transit、D1、MD、全盘及 GPT-5 全盘',
+        '分别预览行运及大运，编辑无关输入和设置，再修改相关设置及清空原文',
+        '预览只对对应原始数据、相关筛选或大运来源变更标记过期', () => {
+            inputs({full, dasha: md, transit: f('transit')});
+            clean('transit');
+            const original = el('outputText').value;
+            inputs({full: B, dasha: md, transit: f('transit')});
+            filter({fAL: true});
+            el('fKeepFullBirth').click();
+            click('input[name="gender"][value="male"]');
+            const unrelated = Boolean(original) && !isStale() && el('outputText').value === original;
+            handler("clearPaste('transit')");
+            const clear = isStale() && el('outputText').value === original;
+            clean('dasha');
+            const dash = el('outputText').value;
+            inputs({full: A, dasha: md});
+            const natal = Boolean(dash) && !isStale() && el('outputText').value === dash;
+            filter({fAD: true});
+            const layers = isStale();
+            clean('dasha');
+            const reset = !isStale() && Boolean(el('outputText').value);
+            inputs({full, dasha: md});
+            const embedded = isStale();
+            return check(unrelated && clear && natal && layers && reset && embedded && !history().length,
+                {unrelated, clear, natal, layers, reset, embedded});
+        });
+
+    test('R5-STALE-COPY', 'R-03 P2-05', '两套真实 D1；模拟 Clipboard API',
+        '生成 A，换入 B 后直接复制旧结果',
+        '复制 A 的精确文本，保持过期提示并通知用户，历史及原始输入不变', async () => {
+            const original = put({full: A});
+            inputs({full: B});
+            let copied;
+            setClipboard({writeText: async text => { copied = text; }});
+            await copyAndShowModal();
+            const flagged = isStale() && /可能过期/.test(notice()) && /可能过期/.test(el('aiCopyNotice').textContent);
+            return check(copied === original && flagged && el('pasteFull').value === B && history().length === 1,
+                {exact: copied === original, flagged, currentInputUntouched: el('pasteFull').value === B});
+        });
+
+    test('R5-EXPORT-STALE', 'R-03 P2-05', '两套真实 D1，先合并 A 后把原文换成 B',
+        '导出仍显示的旧结果；检查反馈及实际下载字节',
+        '旧结果仍可下载，提示可能过期，UTF-8 字节与显示正文一致', () => {
+            const original = put({full: A});
+            inputs({full: B});
+            handler('exportTxt()');
+            if (!isStale() || !/可能过期/.test(notice()) || history().length !== 1) return null;
+            return original;
+        });
+
+    test('R5-EXPORT-FAIL', 'P2-05', 'GPT-4o D1，模拟浏览器不能生成下载地址',
+        '合并后导出，URL.createObjectURL 抛错',
+        '提示不能发起下载，无假成功，保留原结果及历史', () => {
+            const output = put({full: A});
+            URL.createObjectURL = () => { throw new Error('模拟下载被禁止'); };
+            handler('exportTxt()');
+            return check(/无法发起.*手动/.test(notice()) && el('outputText').value === output &&
+                history().length === 1, {notice: notice(), preserved: el('outputText').value === output});
+        });
+
+    test('R5-MISPLACED-DIVISION', 'C05 P1-02', 'GPT-4o 原样独立 D1 加独立 D9',
+        '在框1拼接 D1 和 D9，再把 D9 放回框2',
+        '错放阻断成功输出与历史；纠正后保留 D1 和 D9', () => {
+            const invalid = reject({full: A + d9}, /框1.*D9.*框2/);
+            const recovered = String(tags(put({full: A, div: d9}))) === 'D1,D9' && history().length === 1;
+            return check(invalid.status === 'PASS' && recovered, {invalid: invalid.detail, recovered});
+        });
+
+    test('R5-TRANSIT-CONFLICT', 'C05 P2-03', 'GPT-4o Transit 追加 Sun 行，分别保留或更改其 House/Good',
+        '验证相同记录及两种冲突记录',
+        '相同记录不增加输出，冲突阻断输出及历史，提示涉及的行星', () => {
+            const raw = f('transit');
+            const sun = raw.split('\n').find(line => /^Sun\s/.test(line));
+            const input = row => ({transit: raw + row + '\n'});
+            const original = put({transit: raw});
+            const identical = put(input(sun)) === original;
+            const differentHouse = reject(input(sun.replace('6th', '7th')), /框4.*House.*冲突.*Sun/);
+            const differentGood = reject(input(sun.replace('(Good)', '      ')), /框4.*House.*冲突.*Sun/);
+            return check(identical && differentHouse.status === 'PASS' && differentGood.status === 'PASS',
+                {identical, differentHouse: differentHouse.detail, differentGood: differentGood.detail});
+        });
+
+    test('R5-DATE-TIMEZONES', 'R-01 C02 C09 P2-02', '两套真实全盘、MD 及 GPT-4o AD/PD',
+        '在三个 Chromium 时区反序导入；校验日期精度、排序、父级与冲突',
+        '各时区导出逐字符等同，无本地时区换算，真实父级及日期精度不变', () => {
+            filter({fAD: true, fPratyantardasa: true});
+            const runs = ['gpt-4o', 'gpt-5'].map(chart => {
+                const natal = f('full-chart', chart);
+                const compact = put({full: natal});
+                const mdText = f('dasha-md', chart);
+                const expected = mdText.split('\n').filter(line => /^\w+: \d/.test(line));
+                const reverse = mdText.split('\n').filter(line => !/^\w+: \d/.test(line)).join('\n') +
+                    '\n' + [...expected].reverse().join('\n');
+                const detailed = put({full: natal, dasha: chart === 'gpt-4o' ? combine(pd, ad, reverse) : reverse});
+                const actual = detailed.match(/^\w+ MD: .*$/gm) || [];
+                const ordered = expected.every((line, i) => actual[i] === line.replace(':', ' MD:').replace(' - ', ' ~ '));
+                const compactSection = compact.split('=== Vimsottari 大运 ⭐ ===')[1] || '';
+                const dateOnly = (compactSection.match(/MD: \d{4}-\d{2}-\d{2}（开始）/g) || []).length === 9 &&
+                    !/\d:\d{2}:\d{2}|\bPD:| ~ /.test(compactSection);
+                const parent = chart !== 'gpt-4o' || /^Sat MD:[\s\S]*?^  Moon AD:[\s\S]*?^    Moon PD:/m.test(detailed);
+                return {ordered, dateOnly, parent, compact, detailed};
+            });
+            const shifted = ad.replaceAll('2026-01-15', '2026-01-16');
+            const conflict = reject({full, dasha: shifted}, /框1与框3.*冲突/);
+            return {zone: Intl.DateTimeFormat().resolvedOptions().timeZone, runs, conflict: conflict.status === 'PASS'};
+        });
+
+    for (const width of [1280, 320, 375, 390]) {
+        test('R5-VIEWPORT-' + width, 'C05 C11 C12 R-02', 'Chromium 视口 ' + width + 'px；GPT-4o D1',
+            '验证页面及弹窗宽度、生成及错误恢复、筛选确认/关闭和历史交互',
+            '无横向溢出，关键按钮可被真实指针点击，无未捕获 JS 错误',
+            () => inputs({full: A}));
+    }
+
+    test('SHARED-PROFILE', 'R-04 C04 C11', 'GPT-4o D1；同源共享存储与独立 Chromium context',
+        '同一配置第二页读取本地历史，另一配置检查隔离，然后从第二页清空',
+        '同源共享浏览器配置可继续看到历史；独立上下文为空；显式清空对同配置生效',
+        () => put({full: A}));
+
     window.regressionCases = cases;
 }
