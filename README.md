@@ -57,7 +57,3 @@ python -m http.server 3000 --bind 127.0.0.1
 ```
 
 通过 `http://127.0.0.1:3000` 打开页面。回归测试使用 Python 3、Playwright 和本机 Chromium，运行 `python tests/run.py`。测试包含原始样本 SHA-256 校验、数据完整性检查及四种浏览器视口的交互验证。如需另存结果，使用 `--report` 指定新路径。环境和用法见 [回归测试说明](tests/README.md)。
-
-## 作者
-
-Made by LiU
